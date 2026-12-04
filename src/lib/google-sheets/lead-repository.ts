@@ -112,7 +112,7 @@ export class LeadRepository extends BaseSheetsRepository<LeadRow> {
     priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
     created_at?: string | Date;
     updated_at?: string | Date;
-  }): Promise<{ record: LeadRow; created: boolean }> {
+  }): Promise<{ record: LeadRow; created: boolean; rowNumber?: number }> {
     const validatedCategory = validateLoanCategory(params.loan_category || 'Personal Loan');
     const explicitLeadId = params.lead_id ? String(params.lead_id).trim() : '';
     const explicitEnquiryKey = params.enquiry_key ? String(params.enquiry_key).trim() : '';
@@ -196,7 +196,7 @@ export class LeadRepository extends BaseSheetsRepository<LeadRow> {
     if (!existing) {
       const insertResult = await this.insertIfAbsent(row);
       if (insertResult.inserted) {
-        return { record: insertResult.record, created: true };
+        return { record: insertResult.record, created: true, rowNumber: (insertResult as { rowNumber?: number }).rowNumber };
       }
 
       // Concurrent writer beat us to creating this deterministic lead_id.

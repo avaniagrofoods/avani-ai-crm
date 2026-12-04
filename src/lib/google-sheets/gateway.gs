@@ -17,6 +17,7 @@ const ALLOWED_ACTIONS = {
   HEALTH_CHECK: true,
   GET_ALL: true,
   GET_SNAPSHOT: true,
+  GET_ROW_BY_ID: true,
   UPSERT_ROW: true,
   INSERT_IF_ABSENT: true,
   DELETE_ROW: true
@@ -91,6 +92,31 @@ function doPost(e) {
       return jsonOut_({ ok: true, status: 200, code: 'OK', requestId: reqId, data: { tabs: tabData } });
     }
 
+    if (action === 'GET_ROW_BY_ID') {
+      const rTab = String(cmd.tab || '');
+      const rKey = String(cmd.primaryKeyValue || '');
+      const rExecId = String(cmd.u7ExecutionId || '');
+      const rMarker = String(cmd.ownershipMarker || '');
+      if ((rTab !== 'CUSTOMERS' && rTab !== 'LEADS') || !rExecId || rMarker !== ('U7_AUTOMATED_TEST:' + rExecId)) {
+        return jsonOut_({ ok: false, status: 403, code: 'GOOGLE_SHEETS_AUTH_FAILED', requestId: reqId, error: 'U7 targeted readback scope invalid' });
+      }
+      const expectedPrefix = rTab === 'CUSTOMERS' ? ('CUST-U7-' + rExecId) : ('LEAD-U7-' + rExecId);
+      if (rKey !== expectedPrefix) {
+        return jsonOut_({ ok: false, status: 403, code: 'GOOGLE_SHEETS_AUTH_FAILED', requestId: reqId, error: 'Record ID does not match execution scope' });
+      }
+      const rSheet = ss.getSheetByName(rTab);
+      if (!rSheet) return jsonOut_({ ok: false, status: 500, code: 'GOOGLE_SHEETS_SCHEMA_INVALID', requestId: reqId, error: 'Missing tab' });
+      const rLast = rSheet.getLastRow();
+      const rKeys = rLast > 1 ? rSheet.getRange(2, 1, rLast - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
+      const rIdx = rKeys.indexOf(rKey);
+      if (rIdx === -1) return jsonOut_({ ok: true, status: 200, code: 'OK', requestId: reqId, data: { found: false, row: null } });
+      const rowData = rSheet.getRange(rIdx + 2, 1, 1, EXPECTED_TABS[rTab].length).getValues()[0];
+      if (rowData.join('|').indexOf(rMarker) === -1) {
+        return jsonOut_({ ok: false, status: 403, code: 'GOOGLE_SHEETS_AUTH_FAILED', requestId: reqId, error: 'Ownership marker mismatch on target row' });
+      }
+      return jsonOut_({ ok: true, status: 200, code: 'OK', requestId: reqId, data: { found: true, row: rowData } });
+    }
+
     lock.waitLock(10000);
     const tab = String(cmd.tab || '');
     const expectedCols = EXPECTED_TABS[tab];
@@ -108,10 +134,23 @@ function doPost(e) {
 
     if (action === 'DELETE_ROW') {
       const keyVal = String(cmd.primaryKeyValue || '');
+      const dExecId = String(cmd.u7ExecutionId || '');
+      const dMarker = String(cmd.ownershipMarker || '');
+      if ((tab !== 'CUSTOMERS' && tab !== 'LEADS') || !dExecId || dMarker !== ('U7_AUTOMATED_TEST:' + dExecId)) {
+        return jsonOut_({ ok: false, status: 403, code: 'GOOGLE_SHEETS_AUTH_FAILED', requestId: reqId, error: 'U7 delete scope invalid' });
+      }
+      const expectedDelKey = tab === 'CUSTOMERS' ? ('CUST-U7-' + dExecId) : ('LEAD-U7-' + dExecId);
+      if (keyVal !== expectedDelKey) {
+        return jsonOut_({ ok: false, status: 403, code: 'GOOGLE_SHEETS_AUTH_FAILED', requestId: reqId, error: 'Delete key does not match execution scope' });
+      }
       const lastRow = sheet.getLastRow();
       const existingIds = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
       const idx = existingIds.indexOf(keyVal);
       if (idx === -1) return jsonOut_({ ok: true, status: 200, code: 'OK', requestId: reqId, data: { deleted: false } });
+      const targetRow = sheet.getRange(idx + 2, 1, 1, expectedCols.length).getValues()[0];
+      if (targetRow.join('|').indexOf(dMarker) === -1) {
+        return jsonOut_({ ok: false, status: 403, code: 'GOOGLE_SHEETS_AUTH_FAILED', requestId: reqId, error: 'Refused: target row lacks matching U7 ownership marker' });
+      }
       sheet.deleteRow(idx + 2);
       return jsonOut_({ ok: true, status: 200, code: 'OK', requestId: reqId, data: { deleted: true } });
     }
@@ -132,6 +171,17 @@ function doPost(e) {
     const matchIdx = existingKeys.indexOf(pkVal);
 
     if (action === 'INSERT_IF_ABSENT') {
+      const iExecId = String(cmd.u7ExecutionId || '');
+      const iMarker = String(cmd.ownershipMarker || '');
+      if (iExecId || iMarker) {
+        if ((tab !== 'CUSTOMERS' && tab !== 'LEADS') || !iExecId || iMarker !== ('U7_AUTOMATED_TEST:' + iExecId)) {
+          return jsonOut_({ ok: false, status: 403, code: 'GOOGLE_SHEETS_AUTH_FAILED', requestId: reqId, error: 'U7 insert scope invalid' });
+        }
+        const expectedInsKey = tab === 'CUSTOMERS' ? ('CUST-U7-' + iExecId) : ('LEAD-U7-' + iExecId);
+        if (pkVal !== expectedInsKey || rowValues.join('|').indexOf(iMarker) === -1) {
+          return jsonOut_({ ok: false, status: 403, code: 'GOOGLE_SHEETS_AUTH_FAILED', requestId: reqId, error: 'Insert key or ownership marker mismatch' });
+        }
+      }
       if (matchIdx !== -1) {
         return jsonOut_({ ok: true, status: 200, code: 'OK', requestId: reqId, data: { inserted: false, existingRow: sheet.getRange(matchIdx + 2, 1, 1, expectedCols.length).getValues()[0] } });
       }

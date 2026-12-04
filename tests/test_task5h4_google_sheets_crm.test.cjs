@@ -234,7 +234,8 @@ describe('Task 5H.4 — Google Sheets CRM Architecture (20 Offline Scenarios)', 
     const sanctionReq = await createAdminRequest(`http://localhost/api/leads/${lead.lead_id}/application`, 'POST', {
       action: 'RECORD_SANCTION',
       sanctionedAmount: 2850000,
-      interestRate: 9.15
+      interestRate: 9.15,
+      sanctionLetterRef: 'HDFC-SANC-2026-001'
     });
     const sanctionRes = await leadApplicationRoute.POST(sanctionReq, {
       params: Promise.resolve({ id: lead.lead_id })

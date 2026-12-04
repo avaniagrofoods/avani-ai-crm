@@ -14,7 +14,7 @@ import {
 export const SESSION_COOKIE_NAME = 'avani_crm_session';
 export const SESSION_MAX_AGE_SECONDS = 1800; // 30 minutes (Task 5H.7 A-04 interim mitigation)
 
-export type CrmRole = 'ADMIN' | 'ADVISOR';
+export type CrmRole = 'ADMIN' | 'ADVISOR' | 'TELECALLER';
 
 export interface CrmSession {
   jti: string;
@@ -31,6 +31,7 @@ export interface CrmAccountConfig {
   name: string;
   email: string;
   role: CrmRole;
+  enabled?: boolean;
   passwordPlain?: string;
   passwordHash?: string;
 }
@@ -150,7 +151,19 @@ export async function verifySessionToken(token: string | undefined | null): Prom
 
     const decoded = JSON.parse(new TextDecoder().decode(payloadBytes)) as CrmSession;
     if (!decoded || !decoded.jti || !decoded.sub || !decoded.email || !decoded.role) return null;
-    if (decoded.role !== 'ADMIN') return null;
+    if (decoded.role !== 'ADMIN') {
+      // Non-ADMIN accounts are disabled by default under single-owner policy unless explicitly enabled by owner
+      const configured = getConfiguredAccounts();
+      const matchingAcct = configured.find(
+        (a) =>
+          a.role === decoded.role &&
+          (constantTimeEqualStrings(a.email, decoded.email) || constantTimeEqualStrings(a.id, decoded.sub)) &&
+          a.enabled === true
+      );
+      if (!matchingAcct) {
+        return null;
+      }
+    }
     if (typeof decoded.exp !== 'number' || decoded.exp <= Math.floor(Date.now() / 1000)) {
       return null;
     }
@@ -302,21 +315,23 @@ export function getConfiguredAccounts(): CrmAccountConfig[] {
   const adminEmail = process.env.CRM_ADMIN_EMAIL?.trim().toLowerCase();
   const adminPassword = process.env.CRM_ADMIN_PASSWORD;
   const adminPasswordHash = process.env.CRM_ADMIN_PASSWORD_HASH?.trim();
+  const accounts: CrmAccountConfig[] = [];
+
   if (adminEmail && (adminPassword || adminPasswordHash)) {
-    return [
-      {
-        id: 'ADV-SACHIN-01',
-        name: process.env.CRM_ADMIN_NAME?.trim() || 'Sachin Shinde',
-        email: adminEmail,
-        role: 'ADMIN',
-        passwordPlain: adminPassword,
-        passwordHash: adminPasswordHash
-      }
-    ];
+    accounts.push({
+      id: 'ADV-SACHIN-01',
+      name: process.env.CRM_ADMIN_NAME?.trim() || 'Sachin Shinde',
+      email: adminEmail,
+      role: 'ADMIN',
+      enabled: true,
+      passwordPlain: adminPassword,
+      passwordHash: adminPasswordHash
+    });
   }
 
-  // Single-owner CRM policy: CRM_ADVISOR_* and non-ADMIN accounts are disabled.
-  // Fallback to CRM_AUTH_ACCOUNTS_JSON only for a single ADMIN owner entry.
+  // Single-owner CRM policy: CRM_ADVISOR_* and non-ADMIN accounts are disabled by default.
+  // Secondary accounts (ADVISOR, TELECALLER) in CRM_AUTH_ACCOUNTS_JSON are enabled only if explicitly configured with enabled: true.
+  // Sachin Shinde remains the sole ADMIN.
   const jsonRaw = process.env.CRM_AUTH_ACCOUNTS_JSON?.trim();
   if (jsonRaw) {
     try {
@@ -324,17 +339,42 @@ export function getConfiguredAccounts(): CrmAccountConfig[] {
       if (Array.isArray(parsed)) {
         for (const item of parsed) {
           const hashVal = item?.passwordHash || item?.passwordHashScrypt || item?.passwordHashSha256;
-          if (item?.email && (item?.password || hashVal) && item?.role === 'ADMIN') {
-            return [
-              {
+          const role = item?.role as CrmRole;
+          if (!['ADMIN', 'ADVISOR', 'TELECALLER'].includes(role)) continue;
+          const email = String(item?.email || '').trim().toLowerCase();
+          if (!email || (!item?.password && !hashVal)) continue;
+
+          // Invariant: Sachin Shinde is sole ADMIN. Reject unauthorized ADMIN entries.
+          if (role === 'ADMIN') {
+            if (adminEmail && email !== adminEmail) {
+              continue;
+            }
+            if (!accounts.some((a) => a.role === 'ADMIN')) {
+              accounts.push({
                 id: String(item.id || item.email),
                 name: String(item.name || item.email),
-                email: String(item.email).trim().toLowerCase(),
+                email,
                 role: 'ADMIN',
+                enabled: true,
                 passwordPlain: item.password ? String(item.password) : undefined,
                 passwordHash: hashVal ? String(hashVal).trim() : undefined
-              }
-            ];
+              });
+            }
+            continue;
+          }
+
+          // Non-admin account: Must be explicitly enabled: true by owner configuration; disabled by default.
+          const isExplicitlyEnabled = item.enabled === true || item.status === 'ACTIVE';
+          if (isExplicitlyEnabled) {
+            accounts.push({
+              id: String(item.id || item.email),
+              name: String(item.name || item.email),
+              email,
+              role,
+              enabled: true,
+              passwordPlain: item.password ? String(item.password) : undefined,
+              passwordHash: hashVal ? String(hashVal).trim() : undefined
+            });
           }
         }
       }
@@ -343,7 +383,7 @@ export function getConfiguredAccounts(): CrmAccountConfig[] {
     }
   }
 
-  return [];
+  return accounts;
 }
 
 export async function verifyCrmCredentials(emailInput: string, passwordInput: string): Promise<CrmAccountConfig | null> {
@@ -393,13 +433,23 @@ export async function requireAuth(
     };
   }
   if (session.role !== 'ADMIN') {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { success: false, error: 'FORBIDDEN', message: 'Single-owner administrator access only.' },
-        { status: 403 }
-      )
-    };
+    // Non-admin accounts must be explicitly enabled in owner-controlled configuration
+    const configured = getConfiguredAccounts();
+    const matchingAcct = configured.find(
+      (a) =>
+        a.role === session.role &&
+        (constantTimeEqualStrings(a.email, session.email) || constantTimeEqualStrings(a.id, session.sub)) &&
+        a.enabled === true
+    );
+    if (!matchingAcct) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { success: false, error: 'FORBIDDEN', message: 'Single-owner administrator access only.' },
+          { status: 403 }
+        )
+      };
+    }
   }
   return { ok: true, session };
 }
@@ -433,10 +483,19 @@ export function isValidObjectId(id: string | undefined | null): boolean {
 export function canAccessLead(session: CrmSession, lead: any): boolean {
   if (session.role === 'ADMIN') return true;
   if (!lead) return false;
-  const assignedEmail = String(lead?.assignedAdvisor?.email || '').trim().toLowerCase();
+  const assignedEmail = String(lead?.assignedAdvisor?.email || lead?.advisorEmail || '').trim().toLowerCase();
   if (assignedEmail && assignedEmail === session.email.toLowerCase()) return true;
   const assignedName = String(lead?.assignedAdvisor?.name || lead?.assignedAgent?.name || '').trim().toLowerCase();
   if (assignedName && assignedName === session.name.toLowerCase()) return true;
+  const assignedId = String(lead?.assignedAdvisor?.id || lead?.advisorId || '').trim();
+  if (assignedId && assignedId === session.sub) return true;
+
+  if (session.role === 'TELECALLER') {
+    const telecallerEmail = String(lead?.assignedTelecaller?.email || '').trim().toLowerCase();
+    if (telecallerEmail && telecallerEmail === session.email.toLowerCase()) return true;
+    const telecallerId = String(lead?.assignedTelecaller?.id || '').trim();
+    if (telecallerId && telecallerId === session.sub) return true;
+  }
   return false;
 }
 
@@ -507,6 +566,26 @@ export function validateStageTransition(
     };
   }
 
+  if (session.role === 'TELECALLER') {
+    const TELECALLER_ALLOWED_TARGETS = new Set<CanonicalLeadStage>([
+      'NEW_ENQUIRY',
+      'CONTACT_PENDING',
+      'CONTACTED',
+      'QUALIFICATION_IN_PROGRESS',
+      'DOCUMENTS_PENDING',
+      'NOT_ELIGIBLE',
+      'CUSTOMER_NOT_INTERESTED',
+      'FOLLOW_UP_LATER'
+    ]);
+    if (!TELECALLER_ALLOWED_TARGETS.has(targetStage)) {
+      return {
+        ok: false,
+        status: 403,
+        error: `Stage transition to ${targetStage} requires ADVISOR or ADMIN role.`
+      };
+    }
+  }
+
   if (targetStage === 'SANCTIONED') {
     if (!['APPLICATION_SUBMITTED', 'LENDER_PROCESSING', 'ADDITIONAL_DOCUMENTS_REQUIRED'].includes(currentStage)) {
       return {
@@ -559,6 +638,9 @@ export function sanitizeLeadPayloadForClient(lead: any, session: CrmSession): an
   if ('revenueTracking' in obj) {
     delete obj.revenueTracking;
   }
+  delete obj.commission;
+  delete obj.payout;
+  delete obj.lenderPayoutRate;
   return obj;
 }
 

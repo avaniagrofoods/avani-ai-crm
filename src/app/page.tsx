@@ -6,8 +6,12 @@ import {
   MessageSquare,
   UserCheck,
   ShieldAlert,
-  Clock
+  Clock,
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2
 } from 'lucide-react';
+import Link from 'next/link';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SESSION_COOKIE_NAME, verifyActiveSession, canAccessLead } from '@/lib/auth';
@@ -181,6 +185,82 @@ export default async function Dashboard(props: {
           </div>
         )}
       </header>
+
+      {/* Owner Daily Action Center: What Should I Do Next? */}
+      <div className="p-6 rounded-2xl bg-gradient-to-r from-slate-900 to-indigo-950/40 border border-indigo-500/30 shadow-xl space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/10 pb-3">
+          <div className="flex items-center gap-3">
+            <span className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+              <CheckCircle2 className="w-5 h-5" />
+            </span>
+            <div>
+              <h2 className="text-lg font-bold text-white tracking-wide">Owner Action Center: What Should I Do Next?</h2>
+              <p className="text-xs text-slate-400">Chief Loan Advisor Sachin Shinde — Daily Priority Queue</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+              WhatsApp: PRODUCTION HOLD (Error 131042)
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+          <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">1. Urgent Call Queue</span>
+              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-300">
+                {humanHandoffs} Pending
+              </span>
+            </div>
+            <p className="text-xs text-slate-300">
+              Prospective borrowers requesting human advisor call or with high loan requirement (≥ ₹50L).
+            </p>
+            <Link
+              href="/inbox"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition pt-1"
+            >
+              Open Unified Inbox <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider">2. Due Today Follow-Ups</span>
+              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-500/20 text-indigo-300">
+                {followUpsDue} Due
+              </span>
+            </div>
+            <p className="text-xs text-slate-300">
+              Scheduled cadence tasks: Day 1 check-ins, Day 3 document pick-up, Day 7 application reviews.
+            </p>
+            <Link
+              href="/schedule"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition pt-1"
+            >
+              Review Cadence Tasks <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">3. Meta Attribution & Ads</span>
+              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/20 text-amber-300">
+                Funnel ROI
+              </span>
+            </div>
+            <p className="text-xs text-slate-300">
+              Track Meta ad spend to facilitated disbursal volume and calculate cost per lead (CPL & CAC).
+            </p>
+            <Link
+              href="/attribution"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-400 hover:text-amber-300 transition pt-1"
+            >
+              View Attribution Dashboard <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+      </div>
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

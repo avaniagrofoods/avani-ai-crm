@@ -3,6 +3,7 @@
  * Columns: customer_id, customer_name, mobile_number, city, enquiry_source, created_at, updated_at, record_status
  */
 
+import crypto from 'node:crypto';
 import { BaseSheetsRepository } from './sheets-repository';
 import { CustomerRow } from './sheet-schema';
 import {
@@ -17,8 +18,27 @@ export class CustomerRepository extends BaseSheetsRepository<CustomerRow> {
     super('CUSTOMERS');
   }
 
+  /**
+   * Deterministic customer ID format preserving canonical backward compatibility.
+   */
   public static buildDeterministicCustomerId(raw10Digits: string): string {
-    return `CUST-${raw10Digits}`;
+    const clean = String(raw10Digits || '').replace(/\D/g, '').slice(-10);
+    return `CUST-${clean}`;
+  }
+
+  /**
+   * Non-PII privacy-preserving customer ID derived from SHA-256 digest of normalized mobile number.
+   * Eliminates raw mobile digits from identifiers.
+   */
+  public static buildNonPiiCustomerId(raw10Digits: string): string {
+    const clean = String(raw10Digits || '').replace(/\D/g, '').slice(-10);
+    const digest = crypto
+      .createHash('sha256')
+      .update(`AVANI_CUST_V1|${clean}`, 'utf8')
+      .digest('hex')
+      .slice(0, 10)
+      .toUpperCase();
+    return `CUST-${digest}`;
   }
 
   public async findByMobile(phoneInput: string): Promise<CustomerRow | null> {
@@ -34,7 +54,8 @@ export class CustomerRepository extends BaseSheetsRepository<CustomerRow> {
         (c) =>
           c.mobile_number === normalized.e164 ||
           c.mobile_number.replace(/\D/g, '').slice(-10) === normalized.raw10 ||
-          c.customer_id === CustomerRepository.buildDeterministicCustomerId(normalized.raw10)
+          c.customer_id === CustomerRepository.buildDeterministicCustomerId(normalized.raw10) ||
+          c.customer_id === CustomerRepository.buildNonPiiCustomerId(normalized.raw10)
       ) || null
     );
   }

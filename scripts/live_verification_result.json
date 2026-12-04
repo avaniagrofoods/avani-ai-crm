@@ -1,0 +1,37 @@
+{
+  "timestamp": "2026-11-29T12:57:44.304Z",
+  "results": [
+    {
+      "name": "HEALTH_CHECK",
+      "pass": false,
+      "error": {
+        "ok": false,
+        "status": 401,
+        "code": "GOOGLE_SHEETS_AUTH_FAILED",
+        "requestId": "REQ-LIVE-1795957033414-45441",
+        "error": "Expired or skewed timestampMs"
+      }
+    },
+    {
+      "name": "TAMPERED_HMAC_REJECTED",
+      "pass": true
+    },
+    {
+      "name": "EXPIRED_TIMESTAMP_REJECTED",
+      "pass": true
+    },
+    {
+      "name": "DELETE_ROW_CUSTOMERS_BLOCKED",
+      "pass": false
+    },
+    {
+      "name": "FORMULA_INJECTION_BLOCKED",
+      "pass": false
+    },
+    {
+      "name": "PHYSICAL_SYNTHETIC_WRITE",
+      "pass": false,
+      "error": "timeout of 15000ms exceeded"
+    }
+  ]
+}

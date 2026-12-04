@@ -458,11 +458,12 @@ Respond with ONLY valid JSON, no markdown codeblocks.`;
     let lang: 'en' | 'mr' | 'hi' = 'en';
 
     if (/[\u0900-\u097F]/.test(text)) {
-      lang = (text.includes("आहे") || text.includes("काय") || text.includes("पाहिजे") || text.includes("मिळेल") || text.includes("करा")) ? 'mr' : 'hi';
+      const isMarathi = /(आहे|काय|पाहिजे|मिळेल|करा|कोणती|लागतील|कागदपत्रे|हवे|कसे|सांगा|माझे|आमच्या|नाही|कर्ज|द्या)/.test(text);
+      lang = isMarathi ? 'mr' : 'hi';
     }
 
     // Handover check
-    if (lower.includes("advisor") || lower.includes("shinde") || text.includes("सल्लागार") || lower.includes("human") || text.includes("बात करनी") || text.includes("बोलणे") || lower.includes("call me")) {
+    if (lower.includes("advisor") || lower.includes("shinde") || text.includes("शिंदे") || text.includes("सचिन") || text.includes("सल्लागार") || lower.includes("human") || text.includes("बात करनी") || text.includes("बात") || text.includes("बोलणे") || text.includes("बोलायचे") || text.includes("बोलायचं") || text.includes("बोला") || lower.includes("call me")) {
       return { language: lang, intent: 'HUMAN_HANDOFF', extractedData: {} };
     }
 
@@ -498,7 +499,7 @@ Respond with ONLY valid JSON, no markdown codeblocks.`;
       extracted.loanProduct = "Working Capital Loan";
     } else if (lower.includes("msme") || lower.includes("udyam")) {
       extracted.loanProduct = "MSME Loan";
-    } else if (lower.includes("business loan") || text.includes("बिझनेस") || text.includes("व्यापार")) {
+    } else if (lower.includes("business loan") || text.includes("बिझनेस") || text.includes("व्यापार") || text.includes("व्यवसाय")) {
       extracted.loanProduct = "Business Loan";
     } else if (lower.includes("personal loan") || text.includes("पर्सनल लोन") || text.includes("वैयक्तिक")) {
       extracted.loanProduct = "Personal Loan";

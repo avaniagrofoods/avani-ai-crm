@@ -1,0 +1,80 @@
+{
+  "ts": "2026-11-29T05:30:25.209Z",
+  "branch": "release/apr009-crm-hardening",
+  "head": "31142197a95cdaf99e03520ba582a9db9e34241a",
+  "remote": "https://github.com/avaniagrofoods/avani-ai-crm.git",
+  "trackedModCount": 14,
+  "untrackedCount": 1124,
+  "trackedMod": [
+    {
+      "status": " M",
+      "file": "next.config.ts",
+      "sha256": "b57939837db77a5f149e3c803f8e9536d2dd49323efe42e36ce9a4b7975688ea"
+    },
+    {
+      "status": " M",
+      "file": "src/app/api/dashboard/metrics/route.ts",
+      "sha256": "822f8ceb17d90ab8c7ff71c0d1297abc432de7bc7e4d11ee87fa9d1d007f7ea5"
+    },
+    {
+      "status": " M",
+      "file": "src/app/api/leads/[id]/application/route.ts",
+      "sha256": "8ef8f770e86020fde74029c9e675c7559a2af3de62a1714a45db5d02e7c5c99b"
+    },
+    {
+      "status": " M",
+      "file": "src/app/campaigns/page.tsx",
+      "sha256": "cf88c50f25e02b044ff65c9bb4a2177ef9ab5d760dccef59c75d5e089ea6e282"
+    },
+    {
+      "status": " M",
+      "file": "src/app/leads/page.tsx",
+      "sha256": "0c3521744d0e22b9df0185de6a2abc0612b847e46b4aed3acabfceed8f8e6ed9"
+    },
+    {
+      "status": " M",
+      "file": "src/app/page.tsx",
+      "sha256": "b10d8628170a22f518b893138f0275ecb5b2d5bea1582927a8910f04ce67a425"
+    },
+    {
+      "status": " M",
+      "file": "src/components/layout/sidebar.tsx",
+      "sha256": "3f915178ff235f48254f660d9a116bf28d6f661ed14059b3cef951143d7a24f4"
+    },
+    {
+      "status": " M",
+      "file": "src/lib/ai-agent-compliance.ts",
+      "sha256": "8b121273ee5438aa7590ac2bc5d4971914996e8e2e1de99a3f049e543514d110"
+    },
+    {
+      "status": " M",
+      "file": "src/lib/ai-agent.ts",
+      "sha256": "1165f0840b1fe60c74ac9438a1a2ffe3ff02b22b84cae42d7daa18c171d3eace"
+    },
+    {
+      "status": " M",
+      "file": "src/lib/auth-store.ts",
+      "sha256": "2651027797afbabf61a1cfe10bae260fc0bad9a4476957740e62c76b0d820a98"
+    },
+    {
+      "status": " M",
+      "file": "src/lib/auth.ts",
+      "sha256": "45611b8144ae40a7145b8b016bb22efc1653b66f7dc2b8020d275735bb7e07af"
+    },
+    {
+      "status": " M",
+      "file": "src/lib/chatmitra.ts",
+      "sha256": "d2bf72714a25b903e3e413877d2561ea0337a5afb10d1409b3ccfb9f79d7e3bc"
+    },
+    {
+      "status": " M",
+      "file": "src/lib/google-sheets/customer-repository.ts",
+      "sha256": "04cae4572a1f95597f6b517d8f84c3209de8c90aa763718c814e3235720e3861"
+    },
+    {
+      "status": " M",
+      "file": "tests/test_task5h4_google_sheets_crm.test.cjs",
+      "sha256": "c27bd6ca2c50bb0640b0d05cd672e8dbdaf8cdd2e175b23fc6ef6e1494ce425a"
+    }
+  ]
+}

@@ -1,8 +1,16 @@
 import { NextResponse } from 'next/server';
-import connectToDatabase from '@/lib/db';
-import { Lead } from '@/models/Lead';
-import { FollowUpTaskEngine } from '@/lib/followup-task-engine';
-import { requireAuth, isValidObjectId, canAccessLead } from '@/lib/auth';
+import { FollowUpTaskEngine, STANDARD_FOLLOWUP_SEQUENCE } from '@/lib/followup-task-engine';
+import {
+  requireAuth,
+  canAccessLead,
+  sanitizeLeadPayloadForClient
+} from '@/lib/auth';
+import { dashboardCache } from '@/lib/dashboard-cache';
+import {
+  CrmSheetsService,
+  followupRepository,
+  SheetsCrmError
+} from '@/lib/google-sheets';
 
 export async function GET(
   req: Request,
@@ -12,39 +20,27 @@ export async function GET(
     const auth = await requireAuth(req);
     if (!auth.ok) return auth.response;
 
-    // APR006-P2-01: Fail-closed isolation of legacy MongoDB lead tasks route.
-    if (process.env.LEGACY_MONGODB_ROUTES_ENABLED !== 'true') {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'LEGACY_MONGODB_ROUTE_DISABLED',
-          message: 'Legacy MongoDB /api/leads/[id]/tasks route is disabled; canonical CRM persistence is Google Sheets.'
-        },
-        { status: 410, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
+    await CrmSheetsService.assertHealthy();
     const resolvedParams = await params;
-    if (!isValidObjectId(resolvedParams.id)) {
-      return NextResponse.json({ success: false, error: 'Invalid lead ID format.' }, { status: 400 });
+    const lead = await CrmSheetsService.findHydratedLeadByIdOrPhone(resolvedParams.id);
+    if (!lead) {
+      return NextResponse.json({ success: false, error: 'Lead not found' }, { status: 404 });
     }
-
-    const conn = await connectToDatabase();
-    if (!conn || conn.connection?.readyState !== 1) {
-      return NextResponse.json({ success: false, error: 'DATABASE_UNAVAILABLE' }, { status: 503 });
-    }
-
-    const lead = await Lead.findById(resolvedParams.id);
-    if (!lead) return NextResponse.json({ success: false, error: 'Lead not found' }, { status: 404 });
 
     if (!canAccessLead(auth.session, lead)) {
-      return NextResponse.json({ success: false, error: 'FORBIDDEN', message: 'You are not assigned to this lead.' }, { status: 403 });
+      return NextResponse.json(
+        { success: false, error: 'FORBIDDEN', message: 'You are not assigned to this lead.' },
+        { status: 403 }
+      );
     }
 
     const evaluatedTasks = FollowUpTaskEngine.evaluateTaskStatuses(lead.followUpTasks || []);
     return NextResponse.json({ success: true, tasks: evaluatedTasks });
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    const status = error instanceof SheetsCrmError ? error.httpStatus : 500;
+    const code = error instanceof SheetsCrmError ? error.code : 'INTERNAL_ERROR';
+    const message = error instanceof SheetsCrmError ? error.message : error?.message || 'Internal server error';
+    return NextResponse.json({ success: false, error: code, message }, { status });
   }
 }
 
@@ -56,72 +52,160 @@ export async function POST(
     const auth = await requireAuth(req);
     if (!auth.ok) return auth.response;
 
-    // APR006-P2-01: Fail-closed isolation of legacy MongoDB lead tasks route.
-    if (process.env.LEGACY_MONGODB_ROUTES_ENABLED !== 'true') {
+    await CrmSheetsService.assertHealthy();
+    const resolvedParams = await params;
+    const lead = await CrmSheetsService.findHydratedLeadByIdOrPhone(resolvedParams.id);
+    if (!lead) {
+      return NextResponse.json({ success: false, error: 'Lead not found' }, { status: 404 });
+    }
+
+    if (!canAccessLead(auth.session, lead)) {
       return NextResponse.json(
-        {
-          success: false,
-          error: 'LEGACY_MONGODB_ROUTE_DISABLED',
-          message: 'Legacy MongoDB /api/leads/[id]/tasks route is disabled; canonical CRM persistence is Google Sheets.'
-        },
-        { status: 410, headers: { 'Cache-Control': 'no-store' } }
+        { success: false, error: 'FORBIDDEN', message: 'You are not assigned to this lead.' },
+        { status: 403 }
       );
     }
 
-    const resolvedParams = await params;
-    if (!isValidObjectId(resolvedParams.id)) {
-      return NextResponse.json({ success: false, error: 'Invalid lead ID format.' }, { status: 400 });
-    }
-
-    const conn = await connectToDatabase();
-    if (!conn || conn.connection?.readyState !== 1) {
-      return NextResponse.json({ success: false, error: 'DATABASE_UNAVAILABLE' }, { status: 503 });
-    }
-
-    const lead = await Lead.findById(resolvedParams.id);
-    if (!lead) return NextResponse.json({ success: false, error: 'Lead not found' }, { status: 404 });
-
-    if (!canAccessLead(auth.session, lead)) {
-      return NextResponse.json({ success: false, error: 'FORBIDDEN', message: 'You are not assigned to this lead.' }, { status: 403 });
+    if (lead.isOptedOut || lead.consentStatus === 'DENIED' || lead.consentStatus === 'WITHDRAWN') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'OPTED_OUT_FOLLOWUP_BLOCKED',
+          message: 'DPDP safeguard: Cannot schedule follow-up tasks for an opted-out or consent-withdrawn customer.'
+        },
+        { status: 403 }
+      );
     }
 
     const body = await req.json();
 
     if (body.action === 'INITIALIZE_STANDARD_SEQUENCE') {
-      const standardTasks = FollowUpTaskEngine.generateInitialTasks(
-        lead.leadId || lead._id.toString(),
-        lead.assignedAdvisor?.name || auth.session.name
+      const existing = await followupRepository.findByLeadId(lead.leadId);
+      const baseTimeMs = Date.now();
+      let createdCount = 0;
+      let skippedCount = 0;
+
+      for (const seq of STANDARD_FOLLOWUP_SEQUENCE) {
+        const deterministicId = `FUP-${lead.leadId}-${seq.code}`;
+        const alreadyExists = existing.some(
+          (row) =>
+            row.followup_id === deterministicId ||
+            String(row.followup_type || '').toUpperCase().startsWith(`${seq.code}:`) ||
+            (seq.code === 'D0' && row.followup_id === `FUP-${lead.leadId}-D0`)
+        );
+
+        if (alreadyExists) {
+          skippedCount++;
+          continue;
+        }
+
+        const dueDateIso = new Date(baseTimeMs + seq.offsetDays * 86400000).toISOString();
+        await followupRepository.createOrUpdateFollowup({
+          followup_id: deterministicId,
+          lead_id: lead.leadId,
+          customer_id: lead.customerId,
+          advisor_id: lead.assignedAdvisor?.id || 'ADV-SACHIN-01',
+          followup_date: dueDateIso,
+          followup_type: `${seq.code}: ${seq.title}`,
+          followup_status: 'PENDING',
+          short_notes: `[${seq.code} | ${seq.priority}] ${seq.title}`
+        });
+        createdCount++;
+      }
+
+      dashboardCache.invalidateAll();
+      const updatedLead = await CrmSheetsService.findHydratedLeadByIdOrPhone(lead.leadId);
+      const tasks = FollowUpTaskEngine.evaluateTaskStatuses(updatedLead?.followUpTasks || []);
+
+      return NextResponse.json({
+        success: true,
+        alreadyInitialized: createdCount === 0,
+        createdCount,
+        skippedCount,
+        message:
+          createdCount === 0
+            ? `D0–D30 Follow-up Sequence already initialized (${skippedCount} existing milestones preserved).`
+            : `Initialized ${createdCount} D0–D30 milestones (${skippedCount} existing preserved).`,
+        tasks,
+        lead: updatedLead ? sanitizeLeadPayloadForClient(updatedLead, auth.session) : undefined
+      });
+    }
+
+    const title = String(body.title || '').trim();
+    const dueDateRaw = String(body.dueDate || '').trim();
+    if (!title || !dueDateRaw) {
+      return NextResponse.json(
+        { success: false, error: 'VALIDATION_ERROR', message: 'Task title and due date are required.' },
+        { status: 400 }
       );
-      lead.followUpTasks = standardTasks;
-      lead.updatedAt = new Date();
-      await lead.save();
-      return NextResponse.json({ success: true, tasks: lead.followUpTasks });
     }
 
-    const { title, timingStage, dueDate, priority, notes, assignedTo } = body;
-    if (!title || !dueDate) {
-      return NextResponse.json({ success: false, error: 'Task title and due date are required.' }, { status: 400 });
+    const parsedDue = new Date(dueDateRaw);
+    if (isNaN(parsedDue.getTime())) {
+      return NextResponse.json(
+        { success: false, error: 'INVALID_DUE_DATE', message: 'Due date must be a valid date.' },
+        { status: 400 }
+      );
     }
 
-    const newTask = {
-      taskId: `TSK-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      title,
-      timingStage: timingStage || 'CUSTOM',
-      dueDate: new Date(dueDate),
-      priority: priority || 'MEDIUM',
-      status: 'PENDING',
-      assignedTo: assignedTo || lead.assignedAdvisor?.name || auth.session.name,
-      notes: notes || ''
-    };
+    const dueDateDay = parsedDue.toISOString().slice(0, 10);
+    const existingTasks = await followupRepository.findByLeadId(lead.leadId);
+    const duplicate = existingTasks.find(
+      (t) =>
+        t.followup_status === 'PENDING' &&
+        t.followup_type.trim().toLowerCase() === title.toLowerCase() &&
+        String(t.followup_date).slice(0, 10) === dueDateDay
+    );
+    if (duplicate) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'DUPLICATE_FOLLOWUP_TASK',
+          message: `An identical pending follow-up ("${title}") already exists for ${dueDateDay}.`
+        },
+        { status: 409 }
+      );
+    }
 
-    if (!lead.followUpTasks) lead.followUpTasks = [];
-    lead.followUpTasks.push(newTask);
-    lead.updatedAt = new Date();
-    await lead.save();
+    const priority = String(body.priority || 'MEDIUM').toUpperCase();
+    const notesText = String(body.notes || '').trim();
+    const shortNotes = `[${priority}] ${notesText || title}`;
 
-    return NextResponse.json({ success: true, task: newTask, totalTasks: lead.followUpTasks.length });
+    const { record } = await followupRepository.createOrUpdateFollowup({
+      followup_id: `FUP-${lead.leadId}-${Date.now().toString().slice(-6)}`,
+      lead_id: lead.leadId,
+      customer_id: lead.customerId,
+      advisor_id: lead.assignedAdvisor?.id || 'ADV-SACHIN-01',
+      followup_date: parsedDue.toISOString(),
+      followup_type: title,
+      followup_status: 'PENDING',
+      short_notes: shortNotes
+    });
+
+    dashboardCache.invalidateAll();
+    const updatedLead = await CrmSheetsService.findHydratedLeadByIdOrPhone(lead.leadId);
+    const evaluatedTasks = FollowUpTaskEngine.evaluateTaskStatuses(updatedLead?.followUpTasks || []);
+
+    return NextResponse.json({
+      success: true,
+      task: {
+        taskId: record.followup_id,
+        title: record.followup_type,
+        dueDate: record.followup_date,
+        priority,
+        status: record.followup_status,
+        assignedTo: record.advisor_id,
+        notes: record.short_notes
+      },
+      tasks: evaluatedTasks,
+      totalTasks: evaluatedTasks.length,
+      lead: updatedLead ? sanitizeLeadPayloadForClient(updatedLead, auth.session) : undefined
+    });
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    const status = error instanceof SheetsCrmError ? error.httpStatus : 500;
+    const code = error instanceof SheetsCrmError ? error.code : 'INTERNAL_ERROR';
+    const message = error instanceof SheetsCrmError ? error.message : error?.message || 'Internal server error';
+    return NextResponse.json({ success: false, error: code, message }, { status });
   }
 }
 
@@ -133,65 +217,76 @@ export async function PATCH(
     const auth = await requireAuth(req);
     if (!auth.ok) return auth.response;
 
-    // APR006-P2-01: Fail-closed isolation of legacy MongoDB lead tasks route.
-    if (process.env.LEGACY_MONGODB_ROUTES_ENABLED !== 'true') {
+    await CrmSheetsService.assertHealthy();
+    const resolvedParams = await params;
+    const lead = await CrmSheetsService.findHydratedLeadByIdOrPhone(resolvedParams.id);
+    if (!lead) {
+      return NextResponse.json({ success: false, error: 'Lead not found' }, { status: 404 });
+    }
+
+    if (!canAccessLead(auth.session, lead)) {
       return NextResponse.json(
-        {
-          success: false,
-          error: 'LEGACY_MONGODB_ROUTE_DISABLED',
-          message: 'Legacy MongoDB /api/leads/[id]/tasks route is disabled; canonical CRM persistence is Google Sheets.'
-        },
-        { status: 410, headers: { 'Cache-Control': 'no-store' } }
+        { success: false, error: 'FORBIDDEN', message: 'You are not assigned to this lead.' },
+        { status: 403 }
       );
     }
 
-    const resolvedParams = await params;
-    if (!isValidObjectId(resolvedParams.id)) {
-      return NextResponse.json({ success: false, error: 'Invalid lead ID format.' }, { status: 400 });
-    }
-
-    const conn = await connectToDatabase();
-    if (!conn || conn.connection?.readyState !== 1) {
-      return NextResponse.json({ success: false, error: 'DATABASE_UNAVAILABLE' }, { status: 503 });
-    }
-
-    const lead = await Lead.findById(resolvedParams.id);
-    if (!lead) return NextResponse.json({ success: false, error: 'Lead not found' }, { status: 404 });
-
-    if (!canAccessLead(auth.session, lead)) {
-      return NextResponse.json({ success: false, error: 'FORBIDDEN', message: 'You are not assigned to this lead.' }, { status: 403 });
-    }
-
     const body = await req.json();
-    const { taskId, status, notes, dueDate, priority } = body;
-
+    const taskId = String(body.taskId || '').trim();
     if (!taskId) {
       return NextResponse.json({ success: false, error: 'taskId is required' }, { status: 400 });
     }
 
-    const taskIndex = (lead.followUpTasks || []).findIndex((t: any) => t.taskId === taskId);
-    if (taskIndex === -1) {
-      return NextResponse.json({ success: false, error: 'Task not found' }, { status: 404 });
+    const existingTask = await followupRepository.findById(taskId);
+    if (!existingTask || existingTask.lead_id !== lead.leadId) {
+      return NextResponse.json({ success: false, error: 'Task not found for this lead' }, { status: 404 });
     }
 
-    const task = lead.followUpTasks[taskIndex];
-    if (status) {
-      task.status = status;
-      if (status === 'COMPLETED') {
-        task.completedAt = new Date();
-        task.completedBy = auth.session.name;
-      }
-    }
-    if (notes !== undefined) task.notes = notes;
-    if (dueDate) task.dueDate = new Date(dueDate);
-    if (priority) task.priority = priority;
+    const nextStatusUpper = String(body.status || 'COMPLETED').toUpperCase();
+    const validStatus: 'PENDING' | 'COMPLETED' | 'OVERDUE' | 'CANCELLED' =
+      nextStatusUpper === 'COMPLETED' ||
+      nextStatusUpper === 'CANCELLED' ||
+      nextStatusUpper === 'OVERDUE'
+        ? nextStatusUpper
+        : 'PENDING';
 
-    lead.followUpTasks[taskIndex] = task;
-    lead.updatedAt = new Date();
-    await lead.save();
+    const { record } = await followupRepository.createOrUpdateFollowup({
+      followup_id: existingTask.followup_id,
+      lead_id: existingTask.lead_id,
+      customer_id: existingTask.customer_id,
+      advisor_id: existingTask.advisor_id,
+      followup_date: body.dueDate || existingTask.followup_date,
+      followup_type: existingTask.followup_type,
+      followup_status: validStatus,
+      short_notes:
+        body.notes !== undefined
+          ? String(body.notes)
+          : validStatus === 'COMPLETED'
+            ? `${existingTask.short_notes} [Done by ${auth.session.name}]`
+            : existingTask.short_notes
+    });
 
-    return NextResponse.json({ success: true, task });
+    dashboardCache.invalidateAll();
+    const updatedLead = await CrmSheetsService.findHydratedLeadByIdOrPhone(lead.leadId);
+    const evaluatedTasks = FollowUpTaskEngine.evaluateTaskStatuses(updatedLead?.followUpTasks || []);
+
+    return NextResponse.json({
+      success: true,
+      task: {
+        taskId: record.followup_id,
+        title: record.followup_type,
+        dueDate: record.followup_date,
+        status: record.followup_status,
+        assignedTo: record.advisor_id,
+        notes: record.short_notes
+      },
+      tasks: evaluatedTasks,
+      lead: updatedLead ? sanitizeLeadPayloadForClient(updatedLead, auth.session) : undefined
+    });
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    const status = error instanceof SheetsCrmError ? error.httpStatus : 500;
+    const code = error instanceof SheetsCrmError ? error.code : 'INTERNAL_ERROR';
+    const message = error instanceof SheetsCrmError ? error.message : error?.message || 'Internal server error';
+    return NextResponse.json({ success: false, error: code, message }, { status });
   }
 }

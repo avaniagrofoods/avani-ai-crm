@@ -88,6 +88,14 @@ export async function POST(
       const adminCheck = await requireRole(req, ['ADMIN']);
       if (!adminCheck.ok) return adminCheck.response;
 
+      const sanctionRef = String(body.sanctionLetterRef || body.sanctionReference || '').trim();
+      if (!sanctionRef) {
+        return NextResponse.json(
+          { success: false, error: 'MISSING_SANCTION_REFERENCE', message: 'sanctionReference or sanctionLetterRef is mandatory to record a loan sanction.' },
+          { status: 400 }
+        );
+      }
+
       const numericSanction = Number(body.sanctionedAmount);
       if (!Number.isFinite(numericSanction) || numericSanction <= 0) {
         return NextResponse.json({ success: false, error: 'sanctionedAmount must be greater than 0' }, { status: 400 });
@@ -100,7 +108,7 @@ export async function POST(
         loan_category: lead.loanType,
         requested_amount: numericSanction,
         application_status: 'SANCTIONED',
-        lender_status: `${lead.application?.lenderName || 'Partner Lender'}: SANCTIONED`,
+        lender_status: `${lead.application?.lenderName || 'Partner Lender'}: SANCTIONED (Ref: ${sanctionRef})`,
         assigned_advisor_id: lead.assignedAdvisor.id
       });
 
@@ -125,19 +133,70 @@ export async function POST(
       const adminCheck = await requireRole(req, ['ADMIN']);
       if (!adminCheck.ok) return adminCheck.response;
 
+      // Extract and normalize accepted UTR aliases (Option A: utrNumber canonical)
+      const aliasCandidates = [
+        { key: 'utrNumber', val: typeof body.utrNumber === 'string' || typeof body.utrNumber === 'number' ? String(body.utrNumber).trim() : '' },
+        { key: 'utrReference', val: typeof body.utrReference === 'string' || typeof body.utrReference === 'number' ? String(body.utrReference).trim() : '' },
+        { key: 'disbursementUtr', val: typeof body.disbursementUtr === 'string' || typeof body.disbursementUtr === 'number' ? String(body.disbursementUtr).trim() : '' },
+        { key: 'disbursementReference', val: typeof body.disbursementReference === 'string' || typeof body.disbursementReference === 'number' ? String(body.disbursementReference).trim() : '' }
+      ].filter(item => item.val.length > 0);
+
+      // Reject conflicting values if multiple distinct non-empty aliases are supplied
+      const distinctUtrValues = Array.from(new Set(aliasCandidates.map(item => item.val)));
+      if (distinctUtrValues.length > 1) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'CONFLICTING_UTR_ALIASES',
+            message: `Conflicting disbursement UTR alias values provided: ${aliasCandidates.map(i => `${i.key}="${i.val}"`).join(', ')}.`
+          },
+          { status: 400 }
+        );
+      }
+
+      const canonicalUtr = distinctUtrValues[0] || '';
+      if (!canonicalUtr) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'MISSING_DISBURSEMENT_UTR',
+            message: 'Bank UTR (utrNumber, utrReference, disbursementUtr, or disbursementReference) is mandatory to record loan disbursement.'
+          },
+          { status: 400 }
+        );
+      }
+
+      // Overwrite protection: do not silently overwrite an existing permanent UTR
+      const targetAppId = lead.application?.applicationId || `APP-${lead.leadId}`;
+      const existingApp = await applicationRepository.findById(targetAppId);
+      if (existingApp && existingApp.application_status === 'DISBURSED') {
+        const utrMatch = existingApp.lender_status.match(/UTR:\s*([^)]+)/i);
+        const existingUtr = utrMatch ? utrMatch[1].trim() : '';
+        if (existingUtr && existingUtr !== canonicalUtr) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'UTR_ALREADY_RECORDED',
+              message: `Disbursement UTR is already permanently recorded as "${existingUtr}". Silent overwrite is prohibited.`
+            },
+            { status: 409 }
+          );
+        }
+      }
+
       const numericDisbursed = Number(body.disbursedAmount);
       if (!Number.isFinite(numericDisbursed) || numericDisbursed <= 0) {
         return NextResponse.json({ success: false, error: 'disbursedAmount must be greater than 0' }, { status: 400 });
       }
 
       const { record: appRow } = await applicationRepository.upsertApplication({
-        application_id: lead.application?.applicationId || `APP-${lead.leadId}`,
+        application_id: targetAppId,
         lead_id: lead.leadId,
         customer_id: lead.customerId,
         loan_category: lead.loanType,
         requested_amount: numericDisbursed,
         application_status: 'DISBURSED',
-        lender_status: `${lead.application?.lenderName || 'Partner Lender'}: DISBURSED`,
+        lender_status: `${lead.application?.lenderName || 'Partner Lender'}: DISBURSED (UTR: ${canonicalUtr})`,
         assigned_advisor_id: lead.assignedAdvisor.id
       });
 
@@ -156,6 +215,7 @@ export async function POST(
         success: true,
         leadId: lead.leadId,
         stage: 'DISBURSED',
+        utrNumber: canonicalUtr,
         application: appRow
       });
     }

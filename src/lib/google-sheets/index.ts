@@ -236,6 +236,7 @@ export class CrmSheetsService {
     lead: LeadRow;
     consent: ConsentRow;
     hydrated: HydratedCrmLeadView;
+    leadRowNumber?: number;
   }> {
     const mobile = normalizeMobileNumber(params.phone);
 
@@ -310,7 +311,7 @@ export class CrmSheetsService {
         );
       }
 
-      const { record: lead, created: leadCreated } = await leadRepository.upsertLead({
+      const { record: lead, created: leadCreated, rowNumber: leadRowNumber } = await leadRepository.upsertLead({
         lead_id: safeLeadId,
         customer_id: customer.customer_id,
         loan_category: params.loanCategory,
@@ -342,7 +343,7 @@ export class CrmSheetsService {
       }
 
       const hydrated = await this.hydrateLeadView(lead, customer, consent);
-      return { customer, lead, consent, hydrated };
+      return { customer, lead, consent, hydrated, leadRowNumber };
     });
   }
 
@@ -354,11 +355,14 @@ export class CrmSheetsService {
     followupsInput?: FollowupRow[],
     advisorsInput?: AdvisorRow[]
   ): Promise<HydratedCrmLeadView> {
-    const customer = customerInput ?? (await customerRepository.findById(lead.customer_id));
-    const consent = consentInput ?? (await consentRepository.findByCustomerId(lead.customer_id));
+    const customer =
+      customerInput !== undefined ? customerInput : await customerRepository.findById(lead.customer_id);
+    const consent =
+      consentInput !== undefined ? consentInput : await consentRepository.findByCustomerId(lead.customer_id);
     const app = appInput !== undefined ? appInput : await applicationRepository.findByLeadId(lead.lead_id);
-    const followups = followupsInput ?? (await followupRepository.findByLeadId(lead.lead_id));
-    const advisors = advisorsInput ?? (await advisorRepository.findAll());
+    const followups =
+      followupsInput !== undefined ? followupsInput : await followupRepository.findByLeadId(lead.lead_id);
+    const advisors = advisorsInput !== undefined ? advisorsInput : await advisorRepository.findAll();
 
     const advisorMatch = advisors.find((a) => a.advisor_id === lead.assigned_advisor_id);
     const mobileE164 = customer?.mobile_number || '';
@@ -416,15 +420,19 @@ export class CrmSheetsService {
     };
   }
 
-  public static async listHydratedLeads(): Promise<HydratedCrmLeadView[]> {
-    const snap = await defaultSheetsClient.getSnapshot([
-      'LEADS',
-      'CUSTOMERS',
-      'CONSENTS',
-      'APPLICATIONS',
-      'FOLLOWUPS',
-      'ADVISORS'
-    ]);
+  public static async listHydratedLeads(
+    preloadedSnapshot?: Partial<Record<'LEADS' | 'CUSTOMERS' | 'CONSENTS' | 'APPLICATIONS' | 'FOLLOWUPS' | 'ADVISORS', any[]>>
+  ): Promise<HydratedCrmLeadView[]> {
+    const snap =
+      preloadedSnapshot ??
+      (await defaultSheetsClient.getSnapshot([
+        'LEADS',
+        'CUSTOMERS',
+        'CONSENTS',
+        'APPLICATIONS',
+        'FOLLOWUPS',
+        'ADVISORS'
+      ]));
     const leads = (snap.LEADS || []) as unknown as LeadRow[];
     const customers = (snap.CUSTOMERS || []) as unknown as CustomerRow[];
     const consents = (snap.CONSENTS || []) as unknown as ConsentRow[];

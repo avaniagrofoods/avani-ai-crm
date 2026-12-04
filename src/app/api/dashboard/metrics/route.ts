@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { CANONICAL_LEAD_STAGES, mapLegacyStatusToStage } from '@/config/pipeline';
 import { requireAuth, canAccessLead } from '@/lib/auth';
+import { dashboardCache, DashboardMetricsCache } from '@/lib/dashboard-cache';
+import { evaluateBulkBroadcastPolicy, getConfiguredAuthorizedTestPhone } from '@/lib/safeguards';
 import {
   CrmSheetsService,
-  messageEventRepository,
-  webhookEventRepository,
+  defaultSheetsClient,
+  resolveTransportMode,
+  MessageEventRow,
+  WebhookEventRow,
   SheetsCrmError
 } from '@/lib/google-sheets';
 
@@ -27,6 +31,8 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url || 'http://localhost/api/dashboard/metrics');
+  const forceRefresh = searchParams.get('refresh') === 'true' || searchParams.get('bypassCache') === 'true';
+
   const filterParams: DashboardFilterParams = {
     dateFrom: searchParams.get('dateFrom') || searchParams.get('date'),
     dateTo: searchParams.get('dateTo'),
@@ -39,14 +45,38 @@ export async function GET(request: Request) {
     source: searchParams.get('source')
   };
 
+  const cacheKey = DashboardMetricsCache.buildCacheKey(auth.session.role, auth.session.sub, filterParams);
+  if (!forceRefresh) {
+    const cached = dashboardCache.get<any>(cacheKey, auth.session.role, auth.session.sub);
+    if (cached) {
+      return NextResponse.json(cached, {
+        headers: {
+          'X-Cache': 'HIT',
+          'Cache-Control': 'private, no-cache, must-revalidate'
+        }
+      });
+    }
+  }
+
   try {
+    const reqStartMs = Date.now();
     await CrmSheetsService.assertHealthy();
 
-    const [allLeads, msgEvents, webhookEvents] = await Promise.all([
-      CrmSheetsService.listHydratedLeads(),
-      messageEventRepository.findAll(),
-      webhookEventRepository.findAll()
+    const snap = await defaultSheetsClient.getSnapshot([
+      'LEADS',
+      'CUSTOMERS',
+      'CONSENTS',
+      'APPLICATIONS',
+      'FOLLOWUPS',
+      'ADVISORS',
+      'MESSAGE_EVENTS',
+      'WEBHOOK_EVENTS'
     ]);
+    const [allLeads] = await Promise.all([
+      CrmSheetsService.listHydratedLeads(snap)
+    ]);
+    const msgEvents = (snap.MESSAGE_EVENTS || []) as unknown as MessageEventRow[];
+    const webhookEvents = (snap.WEBHOOK_EVENTS || []) as unknown as WebhookEventRow[];
 
     let leads = allLeads.filter((l) => canAccessLead(auth.session, l));
 
@@ -65,8 +95,7 @@ export async function GET(request: Request) {
       leads = leads.filter((l) => l.leadSource.toLowerCase().includes(sLower));
     }
 
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
+    const startOfToday = DashboardMetricsCache.getStartOfTodayIST();
     const now = new Date();
 
     const stageCounts: Record<string, number> = {};
@@ -91,6 +120,9 @@ export async function GET(request: Request) {
     let funnelSanctioned = 0;
     let funnelDisbursed = 0;
     let funnelClosedLost = 0;
+    let totalDisbursedAmount = 0;
+    let totalSanctionedAmount = 0;
+    let optedOutCount = 0;
 
     for (const l of leads) {
       const resolvedStage = l.stage || mapLegacyStatusToStage(l.status);
@@ -143,9 +175,14 @@ export async function GET(request: Request) {
       }
       if (['SANCTIONED', 'DISBURSEMENT_PENDING', 'DISBURSED'].includes(resolvedStage) || l.application?.status === 'SANCTIONED') {
         funnelSanctioned++;
+        totalSanctionedAmount += Number(l.application?.appliedAmount || l.requiredLoanAmount || 0);
       }
       if (resolvedStage === 'DISBURSED' || l.application?.status === 'DISBURSED') {
         funnelDisbursed++;
+        totalDisbursedAmount += Number(l.application?.appliedAmount || l.requiredLoanAmount || 0);
+      }
+      if (l.isOptedOut || l.consentStatus === 'DENIED' || l.consentStatus === 'WITHDRAWN') {
+        optedOutCount++;
       }
       if (['NOT_ELIGIBLE', 'CUSTOMER_NOT_INTERESTED', 'CLOSED_LOST'].includes(resolvedStage)) {
         funnelClosedLost++;
@@ -185,11 +222,101 @@ export async function GET(request: Request) {
     const appToSanctionConversionPct = funnelAppSubmitted > 0 ? Math.round((funnelSanctioned / funnelAppSubmitted) * 100) : 0;
     const sanctionToDisbursedConversionPct = funnelSanctioned > 0 ? Math.round((funnelDisbursed / funnelSanctioned) * 100) : 0;
 
-    return NextResponse.json({
+    const bulkPolicy = evaluateBulkBroadcastPolicy();
+    const authTestPhone = getConfiguredAuthorizedTestPhone();
+    const transportMode = resolveTransportMode();
+    const liveCloudWritesAuthorized = process.env.GOOGLE_SHEETS_LIVE_WRITES_AUTHORIZED === 'true';
+    const outboundWhatsappEnabled = process.env.WHATSAPP_OUTBOUND_ENABLED === 'true' && process.env.META_WA_BILLING_ACTIVE === 'true';
+    const productionHold = process.env.PRODUCTION_DEPLOYMENT_AUTHORIZED !== 'true';
+    const sessionSecretConfigured = Boolean(process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 32);
+    const isAdmin = auth.session.role === 'ADMIN';
+
+    const safeguards = [
+      {
+        id: 'whatsapp_outbound',
+        name: 'WhatsApp Outbound Messaging',
+        status: outboundWhatsappEnabled ? 'ACTIVE' : 'BLOCKED',
+        tone: 'amber',
+        sourceOfTruth: 'src/lib/safeguards.ts + ENV (WHATSAPP_OUTBOUND_ENABLED / Error 131042)',
+        reason: outboundWhatsappEnabled
+          ? 'Live outbound messaging enabled.'
+          : 'Fail-closed block active: WhatsApp outbound disabled pending Meta WABA billing & owner sign-off.',
+        enforced: !outboundWhatsappEnabled
+      },
+      {
+        id: 'live_cloud_writes',
+        name: 'Live Google Sheets Cloud Writes',
+        status: liveCloudWritesAuthorized ? 'AUTHORIZED' : 'NOT_AUTHORIZED',
+        tone: 'amber',
+        sourceOfTruth: `src/lib/google-sheets/google-sheets-client.ts (${transportMode})`,
+        reason: liveCloudWritesAuthorized
+          ? 'Live Google Sheets writes authorized.'
+          : 'Write-isolation overlay active: reads seeded cleanly; zero mutations written to live Sheets.',
+        enforced: !liveCloudWritesAuthorized
+      },
+      {
+        id: 'production_deploy',
+        name: 'Production Deployment Gate',
+        status: productionHold ? 'HOLD' : 'OPEN',
+        tone: 'amber',
+        sourceOfTruth: 'Release Governance Gate (PRODUCTION_DEPLOYMENT_AUTHORIZED)',
+        reason: productionHold
+          ? 'Production deployment remains strictly on HOLD pending owner UAT sign-off.'
+          : 'Deployment authorized.',
+        enforced: productionHold
+      },
+      {
+        id: 'auth_session_protection',
+        name: 'Session, CSRF & RBAC Protection',
+        status: sessionSecretConfigured ? 'ACTIVE' : 'DEGRADED',
+        tone: sessionSecretConfigured ? 'emerald' : 'red',
+        sourceOfTruth: 'src/lib/auth.ts + src/proxy.ts (HMAC-SHA256 + Role Barriers)',
+        reason: sessionSecretConfigured
+          ? 'HttpOnly HMAC-SHA256 sessions, CSRF origin check, IDOR guards & disabled-by-default roles enforcing.'
+          : 'SESSION_SECRET missing or shorter than 32 characters.',
+        enforced: sessionSecretConfigured
+      },
+      {
+        id: 'dpdp_consent_optout',
+        name: 'DPDP Act Consent & Opt-Out Guard',
+        status: 'ENFORCED',
+        tone: 'emerald',
+        sourceOfTruth: 'src/lib/optout-engine.ts + CONSENTS Sheet',
+        reason: `Multilingual STOP / रोकें / थांबवा opt-out enforcement active (${optedOutCount} opted-out records shielded).`,
+        enforced: true
+      },
+      {
+        id: 'bulk_broadcast',
+        name: 'Bulk Broadcast Marketing',
+        status: bulkPolicy.allowed ? 'ENABLED' : 'BLOCKED',
+        tone: bulkPolicy.allowed ? 'amber' : 'emerald',
+        sourceOfTruth: 'evaluateBulkBroadcastPolicy() (BULK_BROADCAST_ENABLED + PROVIDER_MODE)',
+        reason: bulkPolicy.message || 'Bulk consumer broadcasts blocked in production live mode.',
+        enforced: !bulkPolicy.allowed
+      },
+      {
+        id: 'test_recipient_clamp',
+        name: 'Authorized Test Recipient Clamp',
+        status: authTestPhone.valid ? `CLAMPED (${authTestPhone.masked})` : 'FAIL_CLOSED_UNCONFIGURED',
+        tone: authTestPhone.valid ? 'blue' : 'emerald',
+        sourceOfTruth: 'getConfiguredAuthorizedTestPhone() (AUTHORIZED_TEST_PHONE_CANONICAL)',
+        reason: authTestPhone.valid
+          ? `Sandbox dispatches clamped strictly to ${authTestPhone.masked}.`
+          : 'AUTHORIZED_TEST_PHONE_CANONICAL unset; non-authorized recipients fail closed (HTTP 403).',
+        enforced: true
+      }
+    ];
+
+    const estExpectedRevenue = Math.round(totalDisbursedAmount * 0.012);
+    const responsePayload = {
       success: true,
       databaseOnline: true,
       dataStore: 'GOOGLE_SHEETS',
+      transportMode,
+      liveCloudWritesAuthorized,
       userRole: auth.session.role,
+      serverTimestamp: new Date().toISOString(),
+      computeDurationMs: Date.now() - reqStartMs,
       appliedFilters: filterParams,
       kpis: {
         totalLeads: leads.length,
@@ -199,6 +326,7 @@ export async function GET(request: Request) {
         pendingFollowUpsCount,
         followUpTasksDueCount,
         overdueFollowUpsCount,
+        optedOutCount,
         leadsByLoanCategory,
         leadsByCity,
         stageCounts
@@ -213,12 +341,36 @@ export async function GET(request: Request) {
         disbursed: funnelDisbursed,
         closedLost: funnelClosedLost
       },
+      revenue: isAdmin
+        ? {
+            restricted: false,
+            totalSanctionedAmount,
+            totalDisbursedAmount,
+            totalActualRevenueReceived: 0,
+            totalOutstandingAmount: estExpectedRevenue
+          }
+        : {
+            restricted: true,
+            totalDisbursedAmount: 0,
+            totalActualRevenueReceived: 0,
+            totalOutstandingAmount: 0
+          },
       conversions: {
         leadToAppPct: leadToAppConversionPct,
         appToSanctionPct: appToSanctionConversionPct,
         sanctionToDisbursedPct: sanctionToDisbursedConversionPct
       },
-      whatsappTelemetry
+      whatsappTelemetry,
+      safeguards
+    };
+
+    dashboardCache.set(cacheKey, responsePayload, auth.session.role, auth.session.sub);
+
+    return NextResponse.json(responsePayload, {
+      headers: {
+        'X-Cache': 'MISS',
+        'Cache-Control': 'private, no-cache, must-revalidate'
+      }
     });
   } catch (error: any) {
     const status = error instanceof SheetsCrmError ? error.httpStatus : 503;

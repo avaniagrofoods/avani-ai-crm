@@ -1,0 +1,99 @@
+{
+  "auditResults": [
+    {
+      "path": "/login",
+      "name": "Login Page",
+      "httpStatus": 200,
+      "finalUrl": "http://localhost:3000/crm",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": false,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! EXECUTIVE OPERATIONS DASHBOARD Live Conversion Metrics Lead-to-Revenue Performance "
+    },
+    {
+      "path": "/crm",
+      "name": "Executive Dashboard",
+      "httpStatus": 200,
+      "finalUrl": "http://localhost:3000/crm",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": false,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! EXECUTIVE OPERATIONS DASHBOARD Live Conversion Metrics Lead-to-Revenue Performance "
+    },
+    {
+      "path": "/leads",
+      "name": "Leads & Pipeline",
+      "httpStatus": 200,
+      "finalUrl": "http://localhost:3000/leads",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": false,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! AVANI LOAN SERVICES • CP-26 20 Canonical Stages Lead-to-Revenue Conversion Operatio"
+    },
+    {
+      "path": "/applications",
+      "name": "Applications Route",
+      "httpStatus": 404,
+      "finalUrl": "http://localhost:3000/applications",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": true,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! 404 This page could not be found."
+    },
+    {
+      "path": "/followups",
+      "name": "Followups Route",
+      "httpStatus": 404,
+      "finalUrl": "http://localhost:3000/followups",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": true,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! 404 This page could not be found."
+    },
+    {
+      "path": "/campaigns",
+      "name": "WhatsApp Campaigns",
+      "httpStatus": 200,
+      "finalUrl": "http://localhost:3000/campaigns",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": false,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! Option 1: Direct Meta WhatsApp Campaign Engine  Canonical Google Sheets CRM • Direc"
+    },
+    {
+      "path": "/attribution",
+      "name": "Attribution & Reports",
+      "httpStatus": 200,
+      "finalUrl": "http://localhost:3000/attribution",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": false,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! Meta Ads Campaign Attribution & Conversion Engine  AVANI LOAN SERVICES — Multi-Stag"
+    },
+    {
+      "path": "/reports",
+      "name": "Reports Route",
+      "httpStatus": 404,
+      "finalUrl": "http://localhost:3000/reports",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": true,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! 404 This page could not be found."
+    },
+    {
+      "path": "/settings",
+      "name": "Settings Route",
+      "httpStatus": 200,
+      "finalUrl": "http://localhost:3000/settings",
+      "pageTitle": "AVANI LOAN SERVICES — Loan Consultancy & Advisory | Latur, Maharashtra",
+      "isNotFound": false,
+      "textPreview": "AVANI LOAN SERVICES OPERATIONS Dashboard Leads Inbox Follow-ups Campaigns Attribution & Reports SYSTEM & CONFIG Whatsapp Templates Webhook Events Settings AS Authorized Staff crm@avanifinserv.com Welcome back, Avani! Workspace Settings  Configure global business settings and Meta Developer integrati"
+    }
+  ],
+  "consoleErrors": [
+    {
+      "url": "http://localhost:3000/applications",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "url": "http://localhost:3000/followups",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "url": "http://localhost:3000/reports",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    }
+  ]
+}

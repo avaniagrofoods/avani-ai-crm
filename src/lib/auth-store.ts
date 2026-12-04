@@ -32,7 +32,7 @@ interface SessionRecord {
   jti: string;
   sub: string;
   email: string;
-  role: 'ADMIN' | 'ADVISOR';
+  role: 'ADMIN' | 'ADVISOR' | 'TELECALLER';
   revoked: boolean;
   revokedAt?: Date;
   issuedAt: Date;
@@ -91,6 +91,33 @@ const rateLimitWriteLock = new AuthStoreSerializeLock();
 const sessionRegistry = new Map<string, SessionRecord>();
 const userCutoffRegistry = new Map<string, number>(); // sub -> epochSec
 const rateLimitRegistry = new Map<string, RateLimitEntry>();
+const durableAuthCache = new Map<string, { value: string | null; expiresAtMs: number }>();
+const DURABLE_AUTH_CACHE_TTL_MS = 30_000;
+
+function isFastAuthCacheEnabled(): boolean {
+  const mode = String(process.env.GOOGLE_SHEETS_TRANSPORT_MODE || '').trim().toUpperCase();
+  return (
+    process.env.NODE_ENV !== 'test' &&
+    process.env.STRICT_SESSION_REVOCATION_FAIL_CLOSED !== 'true' &&
+    mode !== 'MOCK' &&
+    mode !== 'MOCK_IN_MEMORY'
+  );
+}
+
+async function readDurableAuthConfigCached(configKey: string): Promise<string | null> {
+  if (isFastAuthCacheEnabled()) {
+    const cached = durableAuthCache.get(configKey);
+    if (cached && cached.expiresAtMs > Date.now()) {
+      return cached.value;
+    }
+  }
+  const row = await authStateRepo.findById(configKey);
+  const val = row?.config_value ?? null;
+  if (isFastAuthCacheEnabled()) {
+    durableAuthCache.set(configKey, { value: val, expiresAtMs: Date.now() + DURABLE_AUTH_CACHE_TTL_MS });
+  }
+  return val;
+}
 
 function sha256Prefix16(domain: string, value: string): string {
   return crypto
@@ -182,7 +209,7 @@ export async function registerSessionInDb(session: {
   jti: string;
   sub: string;
   email: string;
-  role: 'ADMIN' | 'ADVISOR';
+  role: 'ADMIN' | 'ADVISOR' | 'TELECALLER';
   iat: number;
   exp: number;
 }): Promise<void> {
@@ -223,9 +250,13 @@ export async function revokeSessionInDb(jti: string, expireAtEpochSec?: number):
   try {
     const revKey = buildDurableRevocationKey(jti);
     const payload: DurableRevocationPayload = { r: 1, exp: expSec };
+    const serialized = JSON.stringify(payload);
+    if (isFastAuthCacheEnabled()) {
+      durableAuthCache.set(revKey, { value: serialized, expiresAtMs: Date.now() + DURABLE_AUTH_CACHE_TTL_MS });
+    }
     await authStateRepo.upsert({
       config_key: revKey,
-      config_value: JSON.stringify(payload),
+      config_value: serialized,
       updated_at: new Date(nowMs).toISOString()
     });
   } catch (err: any) {
@@ -290,8 +321,8 @@ export async function isSessionActiveInDb(
   // 2. Durable cross-instance revocation & global cutoff lookup in SYSTEM_CONFIG
   try {
     const revKey = buildDurableRevocationKey(jti);
-    const revRow = await authStateRepo.findById(revKey);
-    const durableRev = parseDurableRevocation(revRow?.config_value);
+    const revVal = await readDurableAuthConfigCached(revKey);
+    const durableRev = parseDurableRevocation(revVal);
     if (durableRev && durableRev.exp > nowSec) {
       // Cache locally so repeat calls on this instance fail fast
       sessionRegistry.set(jti, {
@@ -309,8 +340,8 @@ export async function isSessionActiveInDb(
 
     if (sessionMeta?.sub && typeof sessionMeta.iat === 'number') {
       const cutoffKey = buildDurableUserCutoffKey(sessionMeta.sub);
-      const cutoffRow = await authStateRepo.findById(cutoffKey);
-      const durableCutoff = parseDurableCutoff(cutoffRow?.config_value);
+      const cutoffVal = await readDurableAuthConfigCached(cutoffKey);
+      const durableCutoff = parseDurableCutoff(cutoffVal);
       if (durableCutoff && durableCutoff.t > 0) {
         const existingLocal = userCutoffRegistry.get(sessionMeta.sub) || 0;
         userCutoffRegistry.set(sessionMeta.sub, Math.max(existingLocal, durableCutoff.t));

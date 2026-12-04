@@ -1,0 +1,294 @@
+{
+  "phase": "18F",
+  "timestamp": "2026-11-28T03:44:25.696Z",
+  "gitBranch": "release/apr009-crm-hardening",
+  "gitCommit": "31142197a95cdaf99e03520ba582a9db9e34241a",
+  "totalSuites": 28,
+  "totalAssertions": 500,
+  "passedAssertions": 500,
+  "failedAssertions": 0,
+  "passRate": "100.00%",
+  "totalDurationMs": 52385,
+  "suiteResults": [
+    {
+      "id": "SUITE-01",
+      "name": "Phase 13 Omnichannel & Conversion",
+      "file": "tests/test_phase13_omnichannel_conversion.test.cjs",
+      "status": "PASS",
+      "assertions": 25,
+      "passed": 25,
+      "failed": 0,
+      "elapsedMs": 3345
+    },
+    {
+      "id": "SUITE-02",
+      "name": "Phase 2 Gemini ChatMitra Copilot",
+      "file": "tests/test_phase2_gemini_chatmitra.test.cjs",
+      "status": "PASS",
+      "assertions": 31,
+      "passed": 31,
+      "failed": 0,
+      "elapsedMs": 2902
+    },
+    {
+      "id": "SUITE-03",
+      "name": "Phase 3 Meta WhatsApp Integration",
+      "file": "tests/test_phase3_meta_whatsapp_integration.test.cjs",
+      "status": "PASS",
+      "assertions": 18,
+      "passed": 18,
+      "failed": 0,
+      "elapsedMs": 2528
+    },
+    {
+      "id": "SUITE-04",
+      "name": "Phase 5 Staging Google Sheets Sync",
+      "file": "tests/test_phase5_staging_google_sheets_sync.test.cjs",
+      "status": "PASS",
+      "assertions": 22,
+      "passed": 22,
+      "failed": 0,
+      "elapsedMs": 2671
+    },
+    {
+      "id": "SUITE-05",
+      "name": "Comprehensive Webhook Pos/Neg Checks",
+      "file": "tests/test_webhook_comprehensive_pos_neg.cjs",
+      "status": "PASS",
+      "assertions": 17,
+      "passed": 17,
+      "failed": 0,
+      "elapsedMs": 2291
+    },
+    {
+      "id": "SUITE-06",
+      "name": "Phase 17B End-to-End Workflow",
+      "file": "tests/test_phase17b_complete_e2e_workflow.test.cjs",
+      "status": "PASS",
+      "assertions": 36,
+      "passed": 36,
+      "failed": 0,
+      "elapsedMs": 4196
+    },
+    {
+      "id": "SUITE-07",
+      "name": "Phase 17C Google Sheets Reliability",
+      "file": "tests/test_phase17c_sheets_reliability.test.cjs",
+      "status": "PASS",
+      "assertions": 20,
+      "passed": 20,
+      "failed": 0,
+      "elapsedMs": 1433
+    },
+    {
+      "id": "SUITE-08",
+      "name": "Phase 17D Security, RBAC & Privacy",
+      "file": "tests/test_phase17d_security_rbac_privacy.test.cjs",
+      "status": "PASS",
+      "assertions": 20,
+      "passed": 20,
+      "failed": 0,
+      "elapsedMs": 3304
+    },
+    {
+      "id": "SUITE-09",
+      "name": "Phase 17E Dashboard KPI & Attribution",
+      "file": "tests/test_phase17e_dashboard_kpi_attribution.test.cjs",
+      "status": "PASS",
+      "assertions": 25,
+      "passed": 25,
+      "failed": 0,
+      "elapsedMs": 338
+    },
+    {
+      "id": "SUITE-10",
+      "name": "Phase 17F Operational Workflow",
+      "file": "tests/test_phase17f_operational_workflow.test.cjs",
+      "status": "PASS",
+      "assertions": 25,
+      "passed": 25,
+      "failed": 0,
+      "elapsedMs": 1483
+    },
+    {
+      "id": "SUITE-11",
+      "name": "Phase 17G Controlled UAT",
+      "file": "tests/test_phase17g_controlled_uat.test.cjs",
+      "status": "PASS",
+      "assertions": 25,
+      "passed": 25,
+      "failed": 0,
+      "elapsedMs": 1858
+    },
+    {
+      "id": "SUITE-12",
+      "name": "Phase 17H Pilot Simulation & Recovery",
+      "file": "tests/test_phase17h_pilot_simulation.test.cjs",
+      "status": "PASS",
+      "assertions": 25,
+      "passed": 25,
+      "failed": 0,
+      "elapsedMs": 1032
+    },
+    {
+      "id": "SUITE-13",
+      "name": "Phase 17R Core Workflow & 7 Loan Products",
+      "file": "tests/test_phase17r_core_workflow.test.cjs",
+      "status": "PASS",
+      "assertions": 25,
+      "passed": 25,
+      "failed": 0,
+      "elapsedMs": 839
+    },
+    {
+      "id": "SUITE-14",
+      "name": "Phase 17S ChatMitra Multilingual AI & Safety Defenses",
+      "file": "tests/test_phase17s_chatmitra_multilingual.test.cjs",
+      "status": "PASS",
+      "assertions": 18,
+      "passed": 18,
+      "failed": 0,
+      "elapsedMs": 1822
+    },
+    {
+      "id": "SUITE-15",
+      "name": "Phase 17S Google Sheets Bidirectional Sync & Recovery",
+      "file": "tests/test_phase17s_sheets_sync_reliability.test.cjs",
+      "status": "PASS",
+      "assertions": 15,
+      "passed": 15,
+      "failed": 0,
+      "elapsedMs": 1153
+    },
+    {
+      "id": "SUITE-16",
+      "name": "Phase 17T Owner / Admin Role Walkthrough",
+      "file": "tests/test_phase17t_owner_role_walkthrough.test.cjs",
+      "status": "PASS",
+      "assertions": 12,
+      "passed": 12,
+      "failed": 0,
+      "elapsedMs": 1752
+    },
+    {
+      "id": "SUITE-17",
+      "name": "Phase 17T Loan Advisor Role Walkthrough",
+      "file": "tests/test_phase17t_advisor_role_walkthrough.test.cjs",
+      "status": "PASS",
+      "assertions": 15,
+      "passed": 15,
+      "failed": 0,
+      "elapsedMs": 2094
+    },
+    {
+      "id": "SUITE-18",
+      "name": "Phase 17T Telecaller Role Walkthrough",
+      "file": "tests/test_phase17t_telecaller_role_walkthrough.test.cjs",
+      "status": "PASS",
+      "assertions": 15,
+      "passed": 15,
+      "failed": 0,
+      "elapsedMs": 3410
+    },
+    {
+      "id": "SUITE-19",
+      "name": "Phase 17T Synthetic End-to-End Workflow Drill",
+      "file": "tests/test_phase17t_synthetic_e2e_workflow.test.cjs",
+      "status": "PASS",
+      "assertions": 16,
+      "passed": 16,
+      "failed": 0,
+      "elapsedMs": 2638
+    },
+    {
+      "id": "SUITE-20",
+      "name": "Phase 17T Disaster Recovery & Rollback Drill",
+      "file": "tests/test_phase17t_disaster_recovery.test.cjs",
+      "status": "PASS",
+      "assertions": 7,
+      "passed": 7,
+      "failed": 0,
+      "elapsedMs": 240
+    },
+    {
+      "id": "SUITE-21",
+      "name": "Phase 17U Dashboard Performance & Cache Benchmark",
+      "file": "tests/test_phase17u_dashboard_performance.test.cjs",
+      "status": "PASS",
+      "assertions": 10,
+      "passed": 10,
+      "failed": 0,
+      "elapsedMs": 602
+    },
+    {
+      "id": "SUITE-22",
+      "name": "Phase 17U Cache Isolation & RBAC Security",
+      "file": "tests/test_phase17u_cache_isolation.test.cjs",
+      "status": "PASS",
+      "assertions": 10,
+      "passed": 10,
+      "failed": 0,
+      "elapsedMs": 648
+    },
+    {
+      "id": "SUITE-23",
+      "name": "Phase 17U Sheets Batch & Reliability",
+      "file": "tests/test_phase17u_sheets_batch_reliability.test.cjs",
+      "status": "PASS",
+      "assertions": 8,
+      "passed": 8,
+      "failed": 0,
+      "elapsedMs": 1433
+    },
+    {
+      "id": "SUITE-24",
+      "name": "Phase 17U Webhook Deduplication & Security",
+      "file": "tests/test_phase17u_webhook_deduplication.test.cjs",
+      "status": "PASS",
+      "assertions": 10,
+      "passed": 10,
+      "failed": 0,
+      "elapsedMs": 1630
+    },
+    {
+      "id": "SUITE-25",
+      "name": "Phase 17U Webhook Queue Recovery & Quarantine",
+      "file": "tests/test_phase17u_queue_recovery.test.cjs",
+      "status": "PASS",
+      "assertions": 10,
+      "passed": 10,
+      "failed": 0,
+      "elapsedMs": 1474
+    },
+    {
+      "id": "SUITE-26",
+      "name": "Phase 17W Webhook Queue Durability, Restart & Recovery",
+      "file": "tests/test_phase17w_queue_durability.test.cjs",
+      "status": "PASS",
+      "assertions": 10,
+      "passed": 10,
+      "failed": 0,
+      "elapsedMs": 1555
+    },
+    {
+      "id": "SUITE-27",
+      "name": "Phase 17X Queue Failure, Corruption & Recovery Tests",
+      "file": "tests/test_phase17x_queue_failure_recovery.test.cjs",
+      "status": "PASS",
+      "assertions": 14,
+      "passed": 14,
+      "failed": 0,
+      "elapsedMs": 1545
+    },
+    {
+      "id": "SUITE-28",
+      "name": "Phase 17Y End-to-End Operational Staging Drill & Workflow Acceptance",
+      "file": "tests/test_phase17y_e2e_workflow_acceptance.test.cjs",
+      "status": "PASS",
+      "assertions": 16,
+      "passed": 16,
+      "failed": 0,
+      "elapsedMs": 2160
+    }
+  ]
+}

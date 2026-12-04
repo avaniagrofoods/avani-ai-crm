@@ -1,45 +1,75 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { Megaphone, Plus, Upload, CheckCircle, RefreshCw, Trash2, Phone } from "lucide-react";
+import {
+  Megaphone,
+  Plus,
+  CheckCircle,
+  AlertTriangle,
+  RefreshCw,
+  Send,
+  Users,
+  CreditCard
+} from "lucide-react";
 
-const API_URL = typeof window !== 'undefined' ? ('https://avani-ai-crm.vercel.app/api') : 'https://avani-ai-crm.vercel.app/api';
+interface CampaignEstimate {
+  recipientCount: number;
+  messageCategory: string;
+  metaUnitRate: number;
+  estimatedSubtotal: number;
+  gstRatePercent: number;
+  estimatedGst: number;
+  totalEstimatedCost: number;
+  notes: string;
+}
 
 export default function CampaignsPage() {
-  const router = useRouter();
+  const [metrics, setMetrics] = useState({
+    totalCampaigns: 0,
+    draft: 0,
+    awaitingApproval: 0,
+    approved: 0,
+    scheduled: 0,
+    completed: 0,
+    totalMessagesSubmitted: 0,
+    totalMessagesDelivered: 0,
+    totalMessagesRead: 0,
+    totalMessagesFailed: 0,
+    estimatedMetaChargesInr: 0
+  });
+
   const [campaigns, setCampaigns] = useState<any[]>([]);
+  const [templates, setTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  
+
   // Wizard States
-  const [showWizard, setShowWizard] = useState(false);
-  const [currentStep, setCurrentStep] = useState(1);
+  const [showModal, setShowModal] = useState(false);
   const [campaignName, setCampaignName] = useState("");
-  
-  // CSV States
-  const [csvFileName, setCsvFileName] = useState("");
-  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [csvRows, setCsvRows] = useState<any[]>([]);
-  const [recipientColumn, setRecipientColumn] = useState("");
-  const [nameColumn, setNameColumn] = useState("");
-  
-  // Scheduling States
-  const [isScheduled, setIsScheduled] = useState(false);
-  const [scheduledAt, setScheduledAt] = useState("");
+  const [objective, setObjective] = useState("Home Loan Awareness");
+  const [selectedTemplate, setSelectedTemplate] = useState("home_loan_welcome");
+  const [selectedCategory, setSelectedCategory] = useState("Home Loan");
+  const [batchSize, setBatchSize] = useState(10);
+  const [audienceSummary, setAudienceSummary] = useState<any>(null);
+  const [costEstimate, setCostEstimate] = useState<CampaignEstimate | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [executingId, setExecutingId] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
-  // Sending Process States
-  const [isSending, setIsSending] = useState(false);
-  const [sendProgress, setSendProgress] = useState(0);
-  const [sendStats, setSendStats] = useState({ success: 0, failed: 0, total: 0 });
-  const [sendLogs, setSendLogs] = useState<any[]>([]);
-
-  const fetchCampaigns = async () => {
+  const fetchData = async () => {
     try {
-      const res = await fetch(`${API_URL}/campaigns`);
+      setLoading(true);
+      const res = await fetch("/api/campaigns");
       if (res.ok) {
         const data = await res.json();
-        // Optionally filter by only VOICE campaigns if we stored a type
-        setCampaigns(data);
+        if (data.metrics) setMetrics(data.metrics);
+        if (data.campaigns) setCampaigns(data.campaigns);
+      }
+
+      // Fetch templates
+      const tmplRes = await fetch("/api/campaigns?action=templates");
+      if (tmplRes.ok) {
+        const tmplData = await tmplRes.json();
+        if (tmplData.templates) setTemplates(tmplData.templates);
       }
     } catch (e) {
       console.error("Failed to fetch campaigns", e);
@@ -49,385 +79,423 @@ export default function CampaignsPage() {
   };
 
   useEffect(() => {
-    fetchCampaigns();
+    fetchData();
   }, []);
 
-  const handleDeleteCampaign = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this campaign?")) return;
-    try {
-      const res = await fetch(`${API_URL}/campaigns/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        fetchCampaigns();
+  // Update estimate when batch size or template changes
+  useEffect(() => {
+    const fetchEstimate = async () => {
+      try {
+        const count = audienceSummary ? audienceSummary.eligibleCount : batchSize;
+        const res = await fetch(`/api/campaigns?action=estimate&recipientCount=${count}&category=MARKETING`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.estimate) setCostEstimate(data.estimate);
+        }
+      } catch (err) {
+        console.error("Estimate calculation error", err);
       }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    
-    setCsvFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const text = evt.target?.result as string;
-      const lines = text.split(/\r?\n/).filter(line => line.trim() !== "");
-      if (lines.length === 0) return;
-      
-      const headers = lines[0].split(",").map(h => h.trim().replace(/^["']|["']$/g, ""));
-      setCsvHeaders(headers);
-      
-      // Auto-guess columns
-      const phoneCol = headers.find(h => h.toLowerCase().includes("phone") || h.toLowerCase().includes("mobile")) || headers[0];
-      setRecipientColumn(phoneCol);
-
-      const nmCol = headers.find(h => h.toLowerCase().includes("name") || h.toLowerCase().includes("customer")) || headers[1] || headers[0];
-      setNameColumn(nmCol);
-      
-      const rows = lines.slice(1).map(line => {
-        const values = line.split(",").map(v => v.trim().replace(/^["']|["']$/g, ""));
-        const rowData: Record<string, string> = {};
-        headers.forEach((h, i) => { rowData[h] = values[i] || ""; });
-        return rowData;
-      });
-      setCsvRows(rows);
     };
-    reader.readAsText(file);
+    fetchEstimate();
+  }, [batchSize, audienceSummary]);
+
+  const handleAudienceFilter = async () => {
+    try {
+      const res = await fetch(`/api/campaigns?action=filter&loanCategories=${encodeURIComponent(selectedCategory)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setAudienceSummary(data.audienceSummary);
+      }
+    } catch (err) {
+      console.error("Audience filter error", err);
+    }
   };
 
-  const handleSendNow = async () => {
-    if (csvRows.length === 0) {
-      alert("No contacts to call. Please upload a CSV first.");
+  const handleCreateDraft = async () => {
+    if (!campaignName) {
+      alert("Please enter a campaign name");
       return;
     }
-
-    if (isScheduled && !scheduledAt) {
-      alert("Please select a valid date and time for the scheduled campaign.");
-      return;
-    }
-    
-    setIsSending(true);
-
-    if (isScheduled) {
-      try {
-        const res = await fetch(`${API_URL}/campaigns`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: campaignName || `OmniDim AI Scheduled Voice Campaign`,
-            templateId: "VOICE_CALL",
-            status: "SCHEDULED",
-            type: "VOICE",
-            scheduledAt: new Date(scheduledAt).toISOString(),
-            payload: {
-              csvRows,
-              recipientColumn,
-              nameColumn,
-              firstMessage: "Hello",
-              templateContent: "Outbound AI Call"
-            }
-          })
-        });
-        
-        if (res.ok) {
-          alert(`Campaign scheduled successfully for ${new Date(scheduledAt).toLocaleString()}`);
-          fetchCampaigns();
-          setShowWizard(false);
-        } else {
-          alert("Failed to schedule campaign.");
-        }
-      } catch (err: any) {
-        console.error(err);
-        alert("Connection error while scheduling campaign.");
-      }
-      setIsSending(false);
-      return;
-    }
-
-    setSendProgress(0);
-    let successCount = 0;
-    let failedCount = 0;
-    const logs = [];
-
-    for (let i = 0; i < csvRows.length; i++) {
-      const row = csvRows[i];
-      const name = row[nameColumn] || "Customer";
-      let phone = row[recipientColumn] || "";
-      
-      // Fix for Scientific Notation from Excel CSVs (e.g., "9.1853E+11")
-      if (phone.toUpperCase().includes('E+')) {
-        const num = Number(phone);
-        if (!isNaN(num)) {
-          phone = num.toLocaleString('fullwide', {useGrouping:false});
-        }
-      }
-
-      phone = phone.replace(/[^0-9+]/g, ""); // strip non-numeric but keep +
-      
-      if (!phone.startsWith("+") && phone.length > 0) {
-        if (phone.length === 10) phone = "+91" + phone;
-        else phone = "+" + phone;
-      }
-
-      try {
-        const res = await fetch(`${API_URL}/leads/trigger`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone, name })
-        });
-        
-        if (res.ok) {
-          successCount++;
-          logs.unshift({ phone, name, status: "SUCCESS", message: `Call dispatched` });
-        } else {
-          failedCount++;
-          logs.unshift({ phone, name, status: "FAILED", message: `Server error` });
-        }
-      } catch (err: any) {
-        failedCount++;
-        logs.unshift({ phone, name, status: "FAILED", message: err.message });
-      }
-      
-      setSendProgress(Math.round(((i + 1) / csvRows.length) * 100));
-      setSendStats({ success: successCount, failed: failedCount, total: csvRows.length });
-      setSendLogs([...logs]);
-      
-      // Prevent rate-limiting
-      await new Promise(resolve => setTimeout(resolve, 500));
-    }
-    
+    setCreating(true);
     try {
-      await fetch(`${API_URL}/campaigns`, {
+      const res = await fetch("/api/campaigns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: campaignName || `OmniDim Voice Campaign`,
-          templateId: "VOICE_CALL",
-          type: "VOICE",
-          status: "COMPLETED"
+          action: "CREATE_DRAFT",
+          name: campaignName,
+          objective,
+          templateName: selectedTemplate,
+          batchSize,
+          audienceFilter: { loanCategories: [selectedCategory], requireExplicitConsent: true }
         })
       });
-      fetchCampaigns();
-    } catch (e) {
-      console.error(e);
+      const data = await res.json();
+      if (data.success) {
+        setShowModal(false);
+        setCampaignName("");
+        setActionMessage(`Campaign "${data.campaign.name}" created in DRAFT status.`);
+        fetchData();
+      } else {
+        alert(data.message || "Failed to create campaign");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Error creating campaign");
+    } finally {
+      setCreating(false);
     }
-    
-    setIsSending(false);
+  };
+
+  const handleApprove = async (campaignId: string) => {
+    try {
+      const res = await fetch("/api/campaigns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "TRANSITION_STATUS",
+          campaignId,
+          nextStatus: "APPROVED"
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage(`Campaign ${campaignId} successfully APPROVED by Owner (Sachin Shinde).`);
+        fetchData();
+      } else {
+        alert(data.message || "Failed to approve campaign");
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleStagingBatchExecute = async (campaignId: string) => {
+    setExecutingId(campaignId);
+    try {
+      const res = await fetch("/api/campaigns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "EXECUTE_STAGING_BATCH",
+          campaignId,
+          mode: "DRY_RUN"
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage(`✅ Staging batch simulation completed! ${data.message}`);
+        fetchData();
+      } else {
+        alert(data.message || "Staging batch failed");
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setExecutingId(null);
+    }
   };
 
   return (
-    <div className="flex flex-col gap-6 h-full p-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-white">Voice Campaigns</h2>
-          <p className="text-sm text-zinc-400">Manage and dispatch automated AI voice calls via OmniDim AI</p>
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+            <Megaphone className="h-7 w-7 text-indigo-600" />
+            Option 1: Direct Meta WhatsApp Campaign Engine
+          </h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Canonical Google Sheets CRM • Direct Meta Cloud API Sender: <span className="font-semibold text-gray-800">+91 72491 08474</span> (WABA: <code className="bg-gray-100 px-1 py-0.5 rounded text-xs">1062614709598311</code>)
+          </p>
         </div>
-        <button
-          onClick={() => {
-            setCampaignName("");
-            setCsvRows([]);
-            setCsvHeaders([]);
-            setCsvFileName("");
-            setCurrentStep(1);
-            setShowWizard(true);
-          }}
-          className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-lg font-bold hover:bg-indigo-500 transition-all text-sm"
-        >
-          <Phone className="w-4 h-4" />
-          Create Voice Campaign
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={fetchData}
+            className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 shadow-sm"
+          >
+            <RefreshCw className="h-4 w-4" /> Refresh
+          </button>
+          <button
+            onClick={() => { setShowModal(true); handleAudienceFilter(); }}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow font-medium text-sm"
+          >
+            <Plus className="h-4 w-4" /> Create Campaign
+          </button>
+        </div>
       </div>
 
-      {loading ? (
-        <div className="text-zinc-500 text-center py-12">
-          <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-2 text-zinc-600" />
-          Loading campaign history...
+      {/* Meta Billing & Compliance Alert Banner */}
+      <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg shadow-sm">
+        <div className="flex items-start">
+          <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 mr-3 flex-shrink-0" />
+          <div className="text-sm">
+            <h3 className="font-semibold text-amber-800">
+              Meta WhatsApp Billing Hold Active (Error 131042 — Owner Action Required)
+            </h3>
+            <p className="text-amber-700 mt-1">
+              WABA <code className="font-mono bg-amber-100 px-1 rounded">1062614709598311</code> is currently tied to expired credit line <span className="font-medium">AISENSY COMMUNICATIONS PRIVATE LIMITED</span>.
+              Outbound live message dispatches are strictly disabled. To enable live messaging, owner Sachin Shinde must attach a business debit/credit card in Meta Business Suite Payment Settings. Dry-run staging tests remain fully operational.
+            </p>
+          </div>
         </div>
-      ) : (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl flex flex-col overflow-hidden shadow-xl">
+      </div>
+
+      {actionMessage && (
+        <div className="bg-green-50 border-l-4 border-green-500 p-3 rounded-r-lg text-sm text-green-800 flex items-center justify-between">
+          <span>{actionMessage}</span>
+          <button onClick={() => setActionMessage(null)} className="text-green-600 font-bold ml-4">✕</button>
+        </div>
+      )}
+
+      {/* Metrics Row */}
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+          <div className="text-xs text-gray-500 font-medium">Total Campaigns</div>
+          <div className="text-2xl font-bold text-gray-900 mt-1">{metrics.totalCampaigns}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+          <div className="text-xs text-gray-500 font-medium">In Draft</div>
+          <div className="text-2xl font-bold text-amber-600 mt-1">{metrics.draft}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+          <div className="text-xs text-gray-500 font-medium">Approved</div>
+          <div className="text-2xl font-bold text-indigo-600 mt-1">{metrics.approved}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+          <div className="text-xs text-gray-500 font-medium">Messages Submitted</div>
+          <div className="text-2xl font-bold text-blue-600 mt-1">{metrics.totalMessagesSubmitted}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+          <div className="text-xs text-gray-500 font-medium">Messages Delivered</div>
+          <div className="text-2xl font-bold text-green-600 mt-1">{metrics.totalMessagesDelivered}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+          <div className="text-xs text-gray-500 font-medium">Est. Meta Fees (INR)</div>
+          <div className="text-2xl font-bold text-purple-600 mt-1">₹{metrics.estimatedMetaChargesInr.toFixed(2)}</div>
+        </div>
+      </div>
+
+      {/* Campaigns Table */}
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
+          <h2 className="font-semibold text-gray-800">Controlled Campaign Registry</h2>
+          <span className="text-xs text-gray-500">DPDP Act 2023 & Meta India Rate Card Enforced</span>
+        </div>
+        {loading ? (
+          <div className="p-8 text-center text-gray-500">Loading campaigns...</div>
+        ) : campaigns.length === 0 ? (
+          <div className="p-12 text-center text-gray-500">
+            <Megaphone className="h-10 w-10 text-gray-300 mx-auto mb-3" />
+            <p className="font-medium">No campaigns created yet.</p>
+            <p className="text-xs text-gray-400 mt-1">Click "Create Campaign" to initiate a low-cost, consent-validated WhatsApp campaign.</p>
+          </div>
+        ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left text-zinc-400">
-              <thead className="text-xs text-zinc-300 uppercase bg-zinc-800/40 border-b border-zinc-800">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-gray-50 text-gray-600 border-b">
                 <tr>
-                  <th className="px-6 py-4 font-semibold">Campaign Name</th>
-                  <th className="px-6 py-4 font-semibold">Type</th>
-                  <th className="px-6 py-4 font-semibold">Status</th>
-                  <th className="px-6 py-4 font-semibold">Date Dispatched</th>
-                  <th className="px-6 py-4 font-semibold text-right">Actions</th>
+                  <th className="py-3 px-4">Campaign Name</th>
+                  <th className="py-3 px-4">Template</th>
+                  <th className="py-3 px-4">Batch Size</th>
+                  <th className="py-3 px-4">Est. Cost (₹)</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Actions</th>
                 </tr>
               </thead>
-              <tbody>
-                {campaigns.map((item) => (
-                  <tr key={item.id} className="border-b border-zinc-800/60 hover:bg-zinc-800/20 transition-colors">
-                    <td className="px-6 py-4 font-bold text-zinc-100">{item.name || "-"}</td>
-                    <td className="px-6 py-4 font-mono text-zinc-300 text-xs">{item.templateId === "VOICE_CALL" ? "VOICE" : "WHATSAPP"}</td>
-                    <td className="px-6 py-4">
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        item.status === "COMPLETED" ? "bg-emerald-950 text-emerald-400" : "bg-yellow-950 text-yellow-400"
+              <tbody className="divide-y divide-gray-100">
+                {campaigns.map((c) => (
+                  <tr key={c.id} className="hover:bg-gray-50/50">
+                    <td className="py-3 px-4 font-medium text-gray-900">{c.name}</td>
+                    <td className="py-3 px-4 text-gray-600 font-mono text-xs">{c.templateName}</td>
+                    <td className="py-3 px-4 text-gray-600">{c.batchSize}</td>
+                    <td className="py-3 px-4 text-purple-700 font-semibold">
+                      ₹{c.costEstimate?.totalEstimatedCost || 0}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                        c.status === "APPROVED" ? "bg-green-100 text-green-800" :
+                        c.status === "DRAFT" ? "bg-amber-100 text-amber-800" :
+                        c.status === "COMPLETED" ? "bg-blue-100 text-blue-800" :
+                        "bg-gray-100 text-gray-800"
                       }`}>
-                        {item.status === "COMPLETED" ? <><CheckCircle className="w-3 h-3" /> COMPLETED</> : item.status}
+                        {c.status}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-zinc-400">
-                      {item.createdAt ? new Date(item.createdAt).toLocaleString() : "-"}
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <button
-                        onClick={() => handleDeleteCampaign(item.id)}
-                        className="text-red-400 hover:text-red-300 p-1 transition-colors text-xs font-medium"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-2">
+                        {c.status === "DRAFT" && (
+                          <button
+                            onClick={() => handleApprove(c.id)}
+                            className="px-2.5 py-1 text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 rounded hover:bg-indigo-100 font-medium"
+                          >
+                            Approve (Owner)
+                          </button>
+                        )}
+                        {c.status === "APPROVED" && (
+                          <button
+                            onClick={() => handleStagingBatchExecute(c.id)}
+                            disabled={executingId === c.id}
+                            className="flex items-center gap-1 px-2.5 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700 font-medium shadow-sm"
+                          >
+                            <Send className="h-3 w-3" />
+                            {executingId === c.id ? "Testing..." : "Staging Dry-Run"}
+                          </button>
+                        )}
+                        {c.status === "COMPLETED" && (
+                          <span className="text-xs text-gray-400 flex items-center gap-1">
+                            <CheckCircle className="h-3.5 w-3.5 text-green-500" /> Done
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {showWizard && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50 backdrop-blur-sm">
-          <div className="bg-zinc-900 border border-zinc-850 rounded-2xl w-full max-w-4xl overflow-hidden shadow-2xl flex flex-col md:flex-row h-[85vh]">
-            <div className="flex-1 p-6 flex flex-col justify-between overflow-y-auto">
-              
-              {!isSending ? (
-                <>
-                  <div>
-                    <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-                      <Phone className="text-indigo-500 w-5 h-5" /> 
-                      OmniDim AI Voice Campaign Setup
-                    </h3>
+      {/* Campaign Creation Modal */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto space-y-5">
+            <div className="flex justify-between items-center border-b pb-3">
+              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <Plus className="h-5 w-5 text-indigo-600" /> Create WhatsApp Cloud API Campaign
+              </h2>
+              <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600">✕</button>
+            </div>
 
-                    <div className="mb-6">
-                      <label className="block text-sm font-bold text-zinc-200 mb-2">1. Campaign Name</label>
-                      <input 
-                        type="text"
-                        placeholder="e.g. October Outreach"
-                        value={campaignName}
-                        onChange={(e) => setCampaignName(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white"
-                      />
-                    </div>
+            <div className="space-y-4 text-sm">
+              <div>
+                <label className="block font-medium text-gray-700 mb-1">Campaign Name</label>
+                <input
+                  type="text"
+                  value={campaignName}
+                  onChange={(e) => setCampaignName(e.target.value)}
+                  placeholder="e.g. Nov 2026 Home Loan Advisory Outreach"
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
 
-                    <div className="mb-6">
-                      <label className="block text-sm font-bold text-zinc-200 mb-2">2. Upload CSV File</label>
-                      <div className="border border-dashed border-zinc-700 rounded-lg p-6 text-center relative hover:border-indigo-500 transition-colors">
-                        <input 
-                          type="file" 
-                          accept=".csv"
-                          onChange={handleCsvUpload}
-                          className="absolute inset-0 opacity-0 cursor-pointer"
-                        />
-                        <Upload className="w-8 h-8 mx-auto text-zinc-500 mb-2" />
-                        <span className="text-sm font-semibold text-zinc-300 block">
-                          {csvFileName ? csvFileName : "Click to select CSV File"}
-                        </span>
-                      </div>
-                    </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-medium text-gray-700 mb-1">Target Loan Category</label>
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => setSelectedCategory(e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg"
+                  >
+                    <option value="Home Loan">Home Loan</option>
+                    <option value="Mortgage Loan">Mortgage Loan</option>
+                    <option value="Business Loan">Business Loan</option>
+                    <option value="Personal Loan">Personal Loan</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-gray-700 mb-1">Staging Batch Limit</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={batchSize}
+                    onChange={(e) => setBatchSize(parseInt(e.target.value) || 10)}
+                    className="w-full px-3 py-2 border rounded-lg"
+                  />
+                  <span className="text-xs text-gray-500">Max 50 for safety</span>
+                </div>
+              </div>
 
-                    {csvRows.length > 0 && (
-                      <div className="mb-6 grid grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-bold text-zinc-400 mb-1">Phone Column</label>
-                          <select 
-                            value={recipientColumn}
-                            onChange={(e) => setRecipientColumn(e.target.value)}
-                            className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white"
-                          >
-                            {csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-zinc-400 mb-1">Name Column</label>
-                          <select 
-                            value={nameColumn}
-                            onChange={(e) => setNameColumn(e.target.value)}
-                            className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white"
-                          >
-                            {csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
-                          </select>
-                        </div>
-                      </div>
-                    )}
-                    
-                    <div className="pt-2 flex flex-col gap-3">
-                      <div className="flex items-center gap-3">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input 
-                            type="radio" 
-                            name="dispatchTime"
-                            checked={!isScheduled}
-                            onChange={() => setIsScheduled(false)}
-                            className="accent-indigo-500 w-4 h-4"
-                          />
-                          <span className="text-zinc-200 font-bold text-sm">Call Now</span>
-                        </label>
-                        
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input 
-                            type="radio" 
-                            name="dispatchTime"
-                            checked={isScheduled}
-                            onChange={() => setIsScheduled(true)}
-                            className="accent-indigo-500 w-4 h-4"
-                          />
-                          <span className="text-zinc-200 font-bold text-sm">Schedule for Later</span>
-                        </label>
-                      </div>
-                      
-                      {isScheduled && (
-                        <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-lg flex items-center gap-3 animate-fade-in mb-4">
-                          <Phone className="w-5 h-5 text-indigo-500" />
-                          <input 
-                            type="datetime-local" 
-                            value={scheduledAt}
-                            onChange={(e) => setScheduledAt(e.target.value)}
-                            className="bg-zinc-900 border border-zinc-800 text-zinc-200 rounded px-3 py-1.5 focus:outline-none focus:border-indigo-500 flex-1 text-sm"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  
-                  <div className="mt-8 flex justify-end gap-3 border-t border-zinc-800 pt-4">
-                    <button onClick={() => setShowWizard(false)} className="px-5 py-2.5 rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 font-semibold text-sm">Cancel</button>
-                    <button 
-                      onClick={handleSendNow}
-                      disabled={csvRows.length === 0}
-                      className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg font-bold hover:bg-indigo-500 disabled:opacity-50 text-sm flex items-center gap-2"
-                    >
-                      <Phone className="w-4 h-4" /> {isScheduled ? "Schedule Calls" : "Start Calling"}
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <div className="flex flex-col h-full">
-                  <h3 className="text-xl font-bold text-white mb-2">Dispatching Calls via OmniDim AI</h3>
-                  <div className="w-full bg-zinc-800 rounded-full h-2 mb-6 overflow-hidden">
-                    <div className="bg-indigo-500 h-2 rounded-full transition-all duration-300" style={{ width: `${sendProgress}%` }}></div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-4 mb-6 text-center">
-                    <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3"><div className="text-2xl font-bold text-indigo-400">{sendStats.total}</div><div className="text-xs text-zinc-500">Total</div></div>
-                    <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3"><div className="text-2xl font-bold text-emerald-400">{sendStats.success}</div><div className="text-xs text-zinc-500">Dispatched</div></div>
-                    <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3"><div className="text-2xl font-bold text-red-400">{sendStats.failed}</div><div className="text-xs text-zinc-500">Failed</div></div>
-                  </div>
-                  <div className="flex-1 bg-black border border-zinc-800 rounded-lg overflow-y-auto p-4 font-mono text-xs">
-                    {sendLogs.map((log, i) => (
-                      <div key={i} className={`mb-2 pb-2 border-b border-zinc-900 ${log.status === "SUCCESS" ? "text-emerald-400" : "text-red-400"}`}>
-                        [{new Date().toLocaleTimeString()}] {log.phone} ({log.name}) - {log.message}
-                      </div>
-                    ))}
-                  </div>
-                  {sendProgress === 100 && (
-                    <button onClick={() => setShowWizard(false)} className="mt-4 w-full px-5 py-3 bg-emerald-600 text-white rounded-lg font-bold hover:bg-emerald-500">
-                      Done
-                    </button>
+              <div>
+                <label className="block font-medium text-gray-700 mb-1">Select Meta Approved Template</label>
+                <select
+                  value={selectedTemplate}
+                  onChange={(e) => setSelectedTemplate(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg font-mono text-xs"
+                >
+                  {templates.length > 0 ? (
+                    templates.map((t) => (
+                      <option key={t.name} value={t.name}>
+                        {t.name} ({t.category} - {t.language})
+                      </option>
+                    ))
+                  ) : (
+                    <option value="home_loan_welcome">home_loan_welcome (MARKETING - en)</option>
                   )}
+                </select>
+              </div>
+
+              {/* Audience Filtering Preview from Google Sheets */}
+              <div className="bg-gray-50 p-3 rounded-lg border border-gray-200">
+                <div className="flex justify-between items-center mb-2">
+                  <span className="font-semibold text-gray-800 flex items-center gap-1.5">
+                    <Users className="h-4 w-4 text-indigo-600" /> Canonical Google Sheets Audience
+                  </span>
+                  <button
+                    onClick={handleAudienceFilter}
+                    className="text-xs text-indigo-600 font-semibold hover:underline"
+                  >
+                    Refresh Audience
+                  </button>
+                </div>
+                {audienceSummary ? (
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="bg-white p-2 rounded border">
+                      <div className="text-gray-500">Eligible (Opted-in)</div>
+                      <div className="font-bold text-green-600 text-sm">{audienceSummary.eligibleCount}</div>
+                    </div>
+                    <div className="bg-white p-2 rounded border">
+                      <div className="text-gray-500">Suppressed (Opted-out/STOP)</div>
+                      <div className="font-bold text-red-600 text-sm">{audienceSummary.suppressedCount}</div>
+                    </div>
+                    <div className="bg-white p-2 rounded border">
+                      <div className="text-gray-500">Total in CRM</div>
+                      <div className="font-bold text-gray-800 text-sm">{audienceSummary.totalCustomersInSheets}</div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-gray-500">Click refresh to inspect eligible contacts.</div>
+                )}
+              </div>
+
+              {/* Meta Rate Card Cost Estimator */}
+              {costEstimate && (
+                <div className="bg-indigo-50/60 p-3 rounded-lg border border-indigo-100 space-y-1 text-xs">
+                  <div className="font-semibold text-indigo-900 flex items-center gap-1.5">
+                    <CreditCard className="h-4 w-4 text-indigo-700" /> Meta Cost Estimator (India Rate Card)
+                  </div>
+                  <div className="flex justify-between text-gray-700 pt-1">
+                    <span>Recipients ({costEstimate.recipientCount}) × Base Rate (₹{costEstimate.metaUnitRate}):</span>
+                    <span>₹{costEstimate.estimatedSubtotal}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-700">
+                    <span>GST ({costEstimate.gstRatePercent}%):</span>
+                    <span>₹{costEstimate.estimatedGst}</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-indigo-900 border-t border-indigo-200 pt-1 text-sm">
+                    <span>Total Estimated Meta Cost:</span>
+                    <span>₹{costEstimate.totalEstimatedCost}</span>
+                  </div>
                 </div>
               )}
+            </div>
+
+            <div className="flex justify-end gap-3 pt-4 border-t">
+              <button
+                onClick={() => setShowModal(false)}
+                className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCreateDraft}
+                disabled={creating}
+                className="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow disabled:opacity-50"
+              >
+                {creating ? "Creating..." : "Save Draft"}
+              </button>
             </div>
           </div>
         </div>

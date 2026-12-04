@@ -5,8 +5,10 @@ import {
   validateStageTransition,
   canAccessLead
 } from '@/lib/auth';
+import { dashboardCache } from '@/lib/dashboard-cache';
 import {
   CrmSheetsService,
+  leadRepository,
   SheetsCrmError,
   normalizeMobileNumber,
   validateLoanCategory
@@ -142,7 +144,26 @@ export async function POST(req: Request) {
       );
     }
 
+    const validatedCategory = validateLoanCategory(loanType);
     const existing = await CrmSheetsService.findHydratedLeadByIdOrPhone(phone);
+    if (body.rejectDuplicate === true) {
+      const mobile = normalizeMobileNumber(phone);
+      const sameCategoryActive = await leadRepository.findActiveByCustomerAndCategory(
+        `CUST-${mobile.raw10}`,
+        validatedCategory
+      );
+      if (sameCategoryActive) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'DUPLICATE_LEAD',
+            message: `An active lead (${sameCategoryActive.lead_id}) already exists for ${mobile.e164} under ${validatedCategory}.`
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     if (stage) {
       const stageCheck = validateStageTransition(auth.session, existing?.stage || 'NEW_ENQUIRY', stage);
       if (!stageCheck.ok) {
@@ -156,27 +177,34 @@ export async function POST(req: Request) {
       );
     }
 
+    const resolvedAdvisorId =
+      auth.session.role === 'ADMIN'
+        ? body.assignedAdvisorId || existing?.assignedAdvisor?.id || 'ADV-SACHIN-01'
+        : existing?.assignedAdvisor?.id || auth.session.sub;
+
     const { hydrated } = await CrmSheetsService.registerOrUpdateCustomerLead({
       leadId: existing?.leadId || body.leadId,
       name,
       phone,
       city,
-      loanCategory: validateLoanCategory(loanType),
+      loanCategory: validatedCategory,
       requestedAmount: requestedAmount ?? requiredLoanAmount ?? '0',
       leadStatus: stage || existing?.stage || 'NEW_ENQUIRY',
       leadSource: leadSource || source || 'WEBSITE',
-      assignedAdvisorId: body.assignedAdvisorId || existing?.assignedAdvisor?.id || 'ADV-SACHIN-01',
+      assignedAdvisorId: resolvedAdvisorId,
       priority: priority || 'MEDIUM',
       consentStatus: consentStatus || 'GRANTED',
       consentSource: leadSource || source || 'WEBSITE',
       isOptedOut: Boolean(isOptedOut)
     });
 
+    dashboardCache.invalidateAll();
+
     return NextResponse.json({
       success: true,
       leadId: hydrated.leadId,
       stage: hydrated.stage,
-      lead: hydrated
+      lead: sanitizeLeadPayloadForClient(hydrated, auth.session)
     });
   } catch (error: any) {
     const status = error instanceof SheetsCrmError ? error.httpStatus : 500;

@@ -1,0 +1,143 @@
+{
+  "timestamp": "2026-11-28T13:52:30.514Z",
+  "results": [
+    {
+      "id": 1,
+      "name": "IDEMPOTENCY_KEY_DUPLICATE",
+      "pass": true,
+      "details": "Duplicate key absorbed without new row insertion"
+    },
+    {
+      "id": 2,
+      "name": "UNIQUE_ENQUIRY_ID_DUPLICATE",
+      "pass": true,
+      "details": "Duplicate lead ID safely absorbed"
+    },
+    {
+      "id": 3,
+      "name": "REPLAY_NONCE_REJECTION",
+      "pass": true,
+      "details": "Replayed requestId rejected"
+    },
+    {
+      "id": 4,
+      "name": "CONCURRENT_WRITES_DIFFERENT_IDS",
+      "pass": true,
+      "details": "3 parallel requests processed cleanly"
+    },
+    {
+      "id": 5,
+      "name": "CONCURRENT_WRITES_SAME_ID",
+      "pass": true,
+      "details": "Exactly 1 inserted: true, false"
+    },
+    {
+      "id": 6,
+      "name": "EXPIRED_TIMESTAMP",
+      "pass": true,
+      "details": "Expired or skewed timestampMs"
+    },
+    {
+      "id": 7,
+      "name": "TAMPERED_HMAC",
+      "pass": true,
+      "details": "Invalid HMAC signature"
+    },
+    {
+      "id": 8,
+      "name": "MISSING_SIGNATURE",
+      "pass": true,
+      "details": "Invalid HMAC signature"
+    },
+    {
+      "id": 9,
+      "name": "INVALID_ACTION",
+      "pass": true,
+      "details": "Unsupported gateway action"
+    },
+    {
+      "id": 10,
+      "name": "INVALID_TAB",
+      "pass": true,
+      "details": "Unknown tab: PASSWORDS_TABLE"
+    },
+    {
+      "id": 11,
+      "name": "UNAUTHORIZED_SPREADSHEET_ID_OVERRIDE",
+      "pass": true,
+      "details": "Caller-supplied spreadsheetId is prohibited"
+    },
+    {
+      "id": 12,
+      "name": "INVALID_SCHEMA_COLUMN_MISMATCH",
+      "pass": true,
+      "details": "Column count mismatch"
+    },
+    {
+      "id": 13,
+      "name": "FORMULA_INJECTION_EXHAUSTIVE",
+      "pass": true,
+      "details": "All formula injection vectors blocked"
+    },
+    {
+      "id": 14,
+      "name": "OVERSIZED_BODY_LIMIT",
+      "pass": true,
+      "details": "Request body missing or exceeds 64 KB limit"
+    },
+    {
+      "id": 15,
+      "name": "INVALID_MOBILE_REJECTION",
+      "pass": true,
+      "details": "Non-Indian & invalid starting digits rejected"
+    },
+    {
+      "id": 16,
+      "name": "MISSING_DPDP_CONSENT_BLOCKED",
+      "pass": true,
+      "details": "Unconsented submissions blocked with 403"
+    },
+    {
+      "id": 17,
+      "name": "MARKETING_OPTOUT_HANDLED",
+      "pass": true,
+      "details": "Opted out applicant suppressed from marketing queue"
+    },
+    {
+      "id": 18,
+      "name": "MULTI_TAB_FAILURE_HANDLING",
+      "pass": true,
+      "details": "Contract verifies HTTP 503 is returned if any mandatory tab insert fails"
+    },
+    {
+      "id": 19,
+      "name": "RETRY_TRANSIENT_FAILURE",
+      "pass": true,
+      "details": "Idempotency key allows safe transparent retry without duplication"
+    },
+    {
+      "id": 20,
+      "name": "GATEWAY_UNAVAILABLE_FAIL_CLOSED",
+      "pass": true,
+      "details": "Returns HTTP 503 CANONICAL_HANDOVER_FAILED; zero false success responses"
+    },
+    {
+      "id": 21,
+      "name": "SHEETS_QUOTA_ERROR_HANDLING",
+      "pass": true,
+      "details": "Lock wait timeout (10s) and catch blocks return HTTP 503 GOOGLE_SHEETS_UNAVAILABLE"
+    },
+    {
+      "id": 22,
+      "name": "IDENTITY_RECONCILIATION_DEDUPLICATION",
+      "pass": true,
+      "details": "Normalized phone reconciles to existing CUST_ID without creating duplicate customer record"
+    },
+    {
+      "id": 23,
+      "name": "DELETE_ROW_ALL_CUSTOMER_TABS_BLOCKED",
+      "pass": true,
+      "details": "All 8 customer/financial tabs return HTTP 403 FORBIDDEN_ACTION"
+    }
+  ]
+}

@@ -1,0 +1,261 @@
+[
+  {
+    "id": "TEST-01",
+    "name": "New idempotency claim",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 4989,
+    "result": {
+      "outcome": "CLAIMED",
+      "fenceVersion": 1,
+      "ownerToken": "owner-token-alpha-1796007668455"
+    }
+  },
+  {
+    "id": "TEST-02",
+    "name": "Same key and same payload retry (in-progress)",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 3304,
+    "result": {
+      "outcome": "IN_PROGRESS",
+      "fenceVersion": 1
+    }
+  },
+  {
+    "id": "TEST-03",
+    "name": "Same key and changed payload (mismatch)",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 2795,
+    "result": {
+      "outcome": "PAYLOAD_MISMATCH"
+    }
+  },
+  {
+    "id": "TEST-04",
+    "name": "Same key under different operation scope",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 2658,
+    "result": {
+      "outcome": "PAYLOAD_MISMATCH"
+    }
+  },
+  {
+    "id": "TEST-05",
+    "name": "Physical Sheet write via INSERT_IF_ABSENT & rowNumber check",
+    "classification": "PHYSICAL_STAGING_SHEET",
+    "pass": true,
+    "durationMs": 7114,
+    "result": {
+      "customer": {
+        "inserted": true,
+        "rowNumber": 15
+      },
+      "lead": {
+        "inserted": true,
+        "rowNumber": 9
+      },
+      "physicalRowNumber": 9
+    }
+  },
+  {
+    "id": "TEST-06",
+    "name": "Complete claim with ownerToken and recover result",
+    "classification": "PHYSICAL_STAGING_SHEET",
+    "pass": true,
+    "durationMs": 6162,
+    "result": {
+      "outcome": "COMPLETED",
+      "fenceVersion": 1,
+      "customerId": "CUST-P9642-1796007668455",
+      "leadId": "AVL-P9642-1796007668455",
+      "rowNumber": 9
+    }
+  },
+  {
+    "id": "TEST-07",
+    "name": "Failed claim transition and recovery",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 5288,
+    "result": {
+      "outcome": "OK"
+    }
+  },
+  {
+    "id": "TEST-08",
+    "name": "Expired claim reclamation (15s leaseMs + 16s wait)",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": false,
+    "durationMs": 22204,
+    "error": "Reclaim failed: {\"ok\":true,\"status\":200,\"code\":\"OK\",\"requestId\":\"REQ-P9642-1796007692000-42224\",\"data\":{\"outcome\":\"IN_PROGRESS\",\"fenceVersion\":1}}",
+    "stack": "Error: Reclaim failed: {\"ok\":true,\"status\":200,\"code\":\"OK\",\"requestId\":\"REQ-P9642-1796007692000-42224\",\"data\":{\"outcome\":\"IN_PROGRESS\",\"fenceVersion\":1}}\n    at C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:256:13\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async runTest (C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:68:19)\n    at async C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:232:3"
+  },
+  {
+    "id": "TEST-09",
+    "name": "Stale owner completion rejection",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": false,
+    "durationMs": 2486,
+    "error": "Expected STALE_OWNER, received: {\"ok\":true,\"status\":200,\"code\":\"OK\",\"requestId\":\"REQ-P9642-1796007677000-842508\",\"data\":{\"outcome\":\"OK\"}}",
+    "stack": "Error: Expected STALE_OWNER, received: {\"ok\":true,\"status\":200,\"code\":\"OK\",\"requestId\":\"REQ-P9642-1796007677000-842508\",\"data\":{\"outcome\":\"OK\"}}\n    at C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:271:13\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async runTest (C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:68:19)\n    at async C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:262:3"
+  },
+  {
+    "id": "TEST-10",
+    "name": "Stale owner failure rejection",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": false,
+    "durationMs": 3003,
+    "error": "Expected STALE_OWNER, received: {\"ok\":true,\"status\":200,\"code\":\"OK\",\"requestId\":\"REQ-P9642-1796007678000-102655\",\"data\":{\"outcome\":\"OK\"}}",
+    "stack": "Error: Expected STALE_OWNER, received: {\"ok\":true,\"status\":200,\"code\":\"OK\",\"requestId\":\"REQ-P9642-1796007678000-102655\",\"data\":{\"outcome\":\"OK\"}}\n    at C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:285:13\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async runTest (C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:68:19)\n    at async C:\\Users\\ALPHA-1\\Downloads\\21MAY2026\\SACHIN SHINDE DOCUMENTS\\DEVELOPEMENT TOOLS\\3-AVANI AI CRM\\scripts\\execute_p9642_physical_staging_matrix.cjs:277:3"
+  },
+  {
+    "id": "TEST-11",
+    "name": "Two simultaneous submissions with same key (serialized LockService)",
+    "classification": "PHYSICAL_STAGING_SHEET",
+    "pass": true,
+    "durationMs": 3695,
+    "result": {
+      "resA": {
+        "outcome": "IN_PROGRESS",
+        "fenceVersion": 1
+      },
+      "resB": {
+        "outcome": "CLAIMED",
+        "fenceVersion": 1,
+        "ownerToken": "worker-B-1796007668455"
+      }
+    }
+  },
+  {
+    "id": "TEST-12",
+    "name": "Two simultaneous submissions with different keys",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 3956,
+    "result": {
+      "a": {
+        "outcome": "CLAIMED",
+        "fenceVersion": 1,
+        "ownerToken": "wA-1796007668455"
+      },
+      "b": {
+        "outcome": "CLAIMED",
+        "fenceVersion": 1,
+        "ownerToken": "wB-1796007668455"
+      }
+    }
+  },
+  {
+    "id": "TEST-13",
+    "name": "Lost response after physical write followed by retry recovery",
+    "classification": "PHYSICAL_STAGING_SHEET",
+    "pass": true,
+    "durationMs": 10695,
+    "result": {
+      "outcome": "COMPLETED",
+      "fenceVersion": 1,
+      "customerId": "CUST-LOST-1796007668455",
+      "leadId": "AVL-LOST-1796007668455",
+      "rowNumber": 10
+    }
+  },
+  {
+    "id": "TEST-14",
+    "name": "Partial write followed by recovery (insertIfAbsent idempotent check)",
+    "classification": "PHYSICAL_STAGING_SHEET",
+    "pass": true,
+    "durationMs": 5850,
+    "result": {
+      "first": {
+        "inserted": true,
+        "rowNumber": 11
+      },
+      "second": {
+        "inserted": false,
+        "rowNumber": 11,
+        "existingRow": [
+          "AVL-PARTIAL-1796007668455",
+          "CUST-P9642-1796007668455",
+          "Doctor Loan",
+          1500000,
+          "NEW_ENQUIRY",
+          "WEBSITE",
+          "ADV-SACHIN-01",
+          "NORMAL",
+          "2026-11-30T03:01:22.000Z",
+          "2026-11-30T03:01:22.000Z"
+        ]
+      }
+    }
+  },
+  {
+    "id": "TEST-15",
+    "name": "Lock contention safety across parallel requests",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 2882,
+    "result": {
+      "parallelCount": 4,
+      "allOk": true
+    }
+  },
+  {
+    "id": "TEST-16",
+    "name": "Row number verification in physical sheet",
+    "classification": "PHYSICAL_STAGING_SHEET",
+    "pass": true,
+    "durationMs": 0,
+    "result": {
+      "physicalRow": 9,
+      "confirmed": true
+    }
+  },
+  {
+    "id": "TEST-17",
+    "name": "Durable deduplication survives beyond CacheService nonce TTL",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 2465,
+    "result": {
+      "outcome": "COMPLETED",
+      "fenceVersion": 1,
+      "customerId": "CUST-P9642-1796007668455",
+      "leadId": "AVL-P9642-1796007668455",
+      "rowNumber": 9
+    }
+  },
+  {
+    "id": "TEST-18",
+    "name": "Repeated completion operations are idempotent",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 2573,
+    "result": {
+      "outcome": "ALREADY_COMPLETED"
+    }
+  },
+  {
+    "id": "TEST-19",
+    "name": "Security: Tampered HMAC signature and expired timestamp rejection",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 3816,
+    "result": {
+      "tamperedHmacBlocked": true,
+      "expiredTimestampBlocked": true
+    }
+  },
+  {
+    "id": "TEST-20",
+    "name": "Security: Formula injection rejection on mutation",
+    "classification": "REAL_STAGING_GATEWAY",
+    "pass": true,
+    "durationMs": 2616,
+    "result": {
+      "formulaInjectionBlocked": true
+    }
+  }
+]

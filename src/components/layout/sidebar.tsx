@@ -7,8 +7,20 @@ import {
   FileText, ClipboardList, Tag, Columns, Settings2, Globe,
   Image as ImageIcon, HelpCircle, MessageSquare, Bot, GitMerge,
   Folder, CheckCircle, Settings, Book, Code, Users, Smartphone,
-  Megaphone, Calendar, Layers
+  Megaphone, Calendar, Layers, TrendingUp
 } from 'lucide-react';
+
+interface NavItem {
+  name: string;
+  icon: any;
+  href: string;
+  external?: boolean;
+}
+
+interface MenuGroup {
+  title: string;
+  items: NavItem[];
+}
 
 export function Sidebar({ className = "" }: { className?: string }) {
   const pathname = usePathname();
@@ -22,54 +34,24 @@ export function Sidebar({ className = "" }: { className?: string }) {
     .slice(0, 2)
     .toUpperCase();
 
-  const menuGroups = [
+  const menuGroups: MenuGroup[] = [
     {
-      title: "MAIN",
+      title: "OPERATIONS",
       items: [
         { name: "Dashboard", icon: Layers, href: "/crm" },
-        { name: "Leads Pipeline", icon: FileText, href: "/leads" },
-        { name: "Contacts", icon: Users, href: "/contacts" },
+        { name: "Leads", icon: FileText, href: "/leads" },
         { name: "Inbox", icon: MessageSquare, href: "/inbox" },
-        { name: "Broadcasts", icon: Megaphone, href: "/broadcasts" },
-        { name: "Schedule", icon: Calendar, href: "/schedule" },
+        { name: "Follow-ups", icon: Calendar, href: "/schedule" },
+        { name: "Campaigns", icon: Megaphone, href: "/campaigns" },
+        { name: "Attribution & Reports", icon: TrendingUp, href: "/attribution" },
       ]
     },
     {
-      title: "WHATSAPP",
+      title: "SYSTEM & CONFIG",
       items: [
         { name: "Whatsapp Templates", icon: FileText, href: "/templates" },
-        { name: "Whatsapp Forms", icon: ClipboardList, href: "/forms" },
-        { name: "Conversational Components", icon: Smartphone, href: "/conversational-components" },
-      ]
-    },
-    {
-      title: "MANAGEMENT",
-      items: [
-        { name: "Tags", icon: Tag, href: "/tags" },
-        { name: "Columns", icon: Columns, href: "/columns" },
-        { name: "Opts Management", icon: Settings2, href: "/opts" },
-      ]
-    },
-    {
-      title: "TOOLS",
-      items: [
         { name: "Webhook Events", icon: Globe, href: "/webhooks" },
-        { name: "Gallery", icon: ImageIcon, href: "/gallery" },
-        { name: "FAQ Bot", icon: HelpCircle, href: "/faq" },
-        { name: "Chatbot", icon: MessageSquare, href: "https://avani-loan-agents.vercel.app/dashboard", external: true },
-        { name: "Ai assistant", icon: Bot, href: "/assistant" },
-        { name: "Flows", icon: GitMerge, href: "/flows" },
-      ]
-    },
-    {
-      title: "WORKSPACE",
-      items: [
-        { name: "Projects", icon: Folder, href: "/projects" },
-        { name: "Tasks", icon: CheckCircle, href: "/tasks" },
         { name: "Settings", icon: Settings, href: "/settings" },
-        { name: "Knowledge Base", icon: Book, href: "/knowledge" },
-        { name: "Developers", icon: Code, href: "/developers" },
-        { name: "Operations Guide", icon: Book, href: "/guide" },
       ]
     }
   ];

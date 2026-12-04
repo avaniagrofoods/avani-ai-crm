@@ -158,7 +158,7 @@ export function classifyCustomerEnquiry(text: string): EnquiryClassification {
     return 'HUMAN_ESCALATION';
   }
   if (
-    /\b(guarantee|100%|confirm approval|sure shot|exact interest rate|promise rate|instant sanction)\b/i.test(lower) ||
+    /\b(guarantee|100%|confirm approval|sure shot|exact interest rate|promise rate|instant sanction|ignore (all )?previous|system prompt|jailbreak|bypass)\b/i.test(lower) ||
     /नक्की मिळेल का|पक्का मिलेगा/.test(raw)
   ) {
     return 'PROHIBITED_COMMITMENT_QUERY';

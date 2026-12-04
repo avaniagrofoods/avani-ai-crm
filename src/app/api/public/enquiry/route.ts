@@ -9,6 +9,12 @@ import {
   normalizeMobileNumber,
   validateLoanCategory
 } from '@/lib/google-sheets';
+import {
+  claimDurableIdempotency,
+  completeDurableIdempotency,
+  computeEnquiryPayloadHash,
+  failDurableIdempotency
+} from '@/lib/google-sheets/idempotency-ledger';
 
 export const dynamic = 'force-dynamic';
 
@@ -172,34 +178,112 @@ export async function POST(req: Request) {
       );
     }
 
-    // 5. Canonical Google Sheets connectivity & persistence (zero MongoDB fallback)
+    // 5. Canonical Google Sheets connectivity & durable idempotency ledger
     await CrmSheetsService.assertHealthy();
+    const canonicalLoanCategory = validateLoanCategory(loanTypeInput);
 
-    const { hydrated } = await CrmSheetsService.registerOrUpdateCustomerLead({
-      name,
-      phone,
-      city,
-      loanCategory: validateLoanCategory(loanTypeInput),
-      requestedAmount,
-      enquiryKey: idempotencyKey,
-      leadStatus: 'NEW_ENQUIRY',
-      leadSource: body.leadSource ? String(body.leadSource).slice(0, 60) : 'WEBSITE_PUBLIC_FORM',
-      consentStatus: 'GRANTED',
-      consentSource: 'WEBSITE_PUBLIC_FORM',
-      isOptedOut: false
-    });
+    let claim: Awaited<ReturnType<typeof claimDurableIdempotency>> | null = null;
+    if (idempotencyKey) {
+      const payloadHash = computeEnquiryPayloadHash({
+        name,
+        phone,
+        city,
+        loanCategory: canonicalLoanCategory,
+        requestedAmount
+      });
+      claim = await claimDurableIdempotency({
+        endpoint: '/api/public/enquiry',
+        operation: 'create-lead',
+        idempotencyKey,
+        payloadHash
+      });
 
-    return NextResponse.json(
-      {
-        success: true,
-        persisted: true,
-        leadId: hydrated.leadId,
-        customerId: hydrated.customerId,
-        ...(idempotencyKey ? { idempotencyKey } : {}),
-        message: 'Thank you. Your loan enquiry has been registered safely.'
-      },
-      { status: 201, headers: NO_STORE_HEADERS }
-    );
+      if (claim.outcome === 'PAYLOAD_MISMATCH') {
+        return NextResponse.json(
+          { success: false, persisted: false, error: 'IDEMPOTENCY_PAYLOAD_MISMATCH', message: 'Idempotency key reused with a different enquiry payload.' },
+          { status: 409, headers: NO_STORE_HEADERS }
+        );
+      }
+      if (claim.outcome === 'IN_PROGRESS') {
+        return NextResponse.json(
+          { success: false, persisted: false, error: 'REQUEST_IN_PROGRESS', message: 'Enquiry submission is already in progress.' },
+          { status: 409, headers: { ...NO_STORE_HEADERS, 'Retry-After': '5' } }
+        );
+      }
+      if (claim.outcome === 'COMPLETED') {
+        return NextResponse.json(
+          {
+            success: true,
+            persisted: true,
+            duplicateSuppressed: true,
+            leadId: claim.leadId,
+            customerId: claim.customerId,
+            ...(claim.rowNumber ? { rowNumber: claim.rowNumber } : {}),
+            idempotencyKey,
+            message: 'Duplicate submission suppressed; returning existing enquiry record.'
+          },
+          { status: 200, headers: NO_STORE_HEADERS }
+        );
+      }
+    }
+
+    try {
+      const { hydrated, leadRowNumber } = await CrmSheetsService.registerOrUpdateCustomerLead({
+        leadId: claim?.leadId || undefined,
+        name,
+        phone,
+        city,
+        loanCategory: canonicalLoanCategory,
+        requestedAmount,
+        enquiryKey: idempotencyKey,
+        leadStatus: 'NEW_ENQUIRY',
+        leadSource: body.leadSource ? String(body.leadSource).slice(0, 60) : 'WEBSITE_PUBLIC_FORM',
+        consentStatus: 'GRANTED',
+        consentSource: 'WEBSITE_PUBLIC_FORM',
+        isOptedOut: false
+      });
+
+      if (claim) {
+        const comp = await completeDurableIdempotency({
+          scopedKeyHash: claim.scopedKeyHash,
+          ownerToken: claim.ownerToken,
+          customerId: hydrated.customerId,
+          leadId: hydrated.leadId,
+          rowNumber: leadRowNumber ?? null
+        });
+        if (comp === 'STALE_OWNER') {
+          return NextResponse.json(
+            { success: false, persisted: false, error: 'STALE_CLAIM_OWNER', message: 'Claim ownership expired before completion.' },
+            { status: 409, headers: NO_STORE_HEADERS }
+          );
+        }
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          persisted: true,
+          leadId: hydrated.leadId,
+          customerId: hydrated.customerId,
+          ...(leadRowNumber ? { rowNumber: leadRowNumber } : {}),
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+          message: 'Thank you. Your loan enquiry has been registered safely.'
+        },
+        { status: 201, headers: NO_STORE_HEADERS }
+      );
+    } catch (writeErr: any) {
+      if (claim) {
+        const errCode = writeErr instanceof SheetsCrmError ? writeErr.code : 'CRM_WRITE_FAILED';
+        await failDurableIdempotency({
+          scopedKeyHash: claim.scopedKeyHash,
+          ownerToken: claim.ownerToken,
+          errorCode: errCode,
+          customerId: claim.customerId,
+          leadId: claim.leadId
+        }).catch(() => {});
+      }
+      throw writeErr;
+    }
   } catch (error: any) {
     const status = error instanceof SheetsCrmError ? error.httpStatus : 500;
     const code = error instanceof SheetsCrmError ? error.code : 'INTERNAL_ERROR';

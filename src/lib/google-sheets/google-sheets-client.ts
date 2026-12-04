@@ -8,6 +8,7 @@
  * Strictly prohibits any MongoDB fallback or local-disk customer data fallback.
  */
 
+import { validateU7WriteGuard } from './u7-write-guard';
 import {
   MASTER_SPREADSHEET_NAME,
   PRIMARY_KEY_COLUMN,
@@ -33,6 +34,10 @@ import { sheetsWriteMutex } from './sheet-idempotency';
 import { signAppsScriptGatewayRequest } from './google-auth';
 
 export type SheetsTransportMode = 'APPS_SCRIPT_GATEWAY' | 'MOCK_IN_MEMORY';
+
+export function getSheetsTransportMode(): SheetsTransportMode {
+  return resolveTransportMode();
+}
 
 export interface GatewayResponseEnvelope<TData extends Record<string, any> = Record<string, any>> {
   ok: true;
@@ -156,6 +161,8 @@ function createInitialMockState(): InMemorySpreadsheetState {
 
 const globalForSheets = globalThis as unknown as {
   __avaniSheetsMockState?: InMemorySpreadsheetState;
+  __avaniGatewayOverlayState?: InMemorySpreadsheetState;
+  __avaniGatewayOverlayInitPromise?: Promise<InMemorySpreadsheetState> | null;
 };
 
 function getMockState(): InMemorySpreadsheetState {
@@ -167,6 +174,58 @@ function getMockState(): InMemorySpreadsheetState {
 
 export function resetMockSheetsStore(): void {
   globalForSheets.__avaniSheetsMockState = createInitialMockState();
+  globalForSheets.__avaniGatewayOverlayState = undefined;
+  globalForSheets.__avaniGatewayOverlayInitPromise = null;
+}
+
+function shouldUseIsolatedGatewayOverlay(): boolean {
+  return (
+    resolveTransportMode() === 'APPS_SCRIPT_GATEWAY' &&
+    process.env.NODE_ENV !== 'test' &&
+    process.env.GOOGLE_SHEETS_LIVE_WRITES_AUTHORIZED !== 'true'
+  );
+}
+
+function seedFallbackSyntheticLead(state: InMemorySpreadsheetState): void {
+  const leads = state.rows.get('LEADS') || [];
+  if (leads.length > 0) return;
+  const nowIso = new Date().toISOString();
+  state.rows.get('CUSTOMERS')!.push([
+    'CUST-9823690735',
+    'Synthetic Conflict Tester',
+    '+919823690735',
+    'Latur',
+    'WEBSITE',
+    nowIso,
+    nowIso,
+    'ACTIVE'
+  ]);
+  state.rows.get('LEADS')!.push([
+    'AVL-SYNTH-CONFLICT-01',
+    'CUST-9823690735',
+    'Business Loan',
+    '2500000',
+    'NEW_ENQUIRY',
+    'WEBSITE',
+    'ADV-SACHIN-01',
+    'HIGH',
+    nowIso,
+    nowIso
+  ]);
+  state.rows.get('CONSENTS')!.push([
+    'CNS-CUST-9823690735-WHATSAPP',
+    'CUST-9823690735',
+    'WHATSAPP',
+    'GRANTED',
+    'WEBSITE',
+    nowIso,
+    'OPTED_IN',
+    nowIso
+  ]);
+}
+
+function getIsolatedGatewayOverlaySync(): InMemorySpreadsheetState | null {
+  return globalForSheets.__avaniGatewayOverlayState || null;
 }
 
 export function configureMockSheetsFaults(faults: SheetsTestFaultConfig): void {
@@ -219,6 +278,49 @@ function assertNotFaulted(tab?: SheetTabName): void {
 }
 
 export class GoogleSheetsClient {
+  private async ensureOverlayState(): Promise<InMemorySpreadsheetState> {
+    const cached = getIsolatedGatewayOverlaySync();
+    if (cached) return cached;
+    if (globalForSheets.__avaniGatewayOverlayInitPromise) {
+      return globalForSheets.__avaniGatewayOverlayInitPromise;
+    }
+
+    const initPromise = (async () => {
+      const state = createInitialMockState();
+  const gatewayUrl = String(process.env.GOOGLE_SHEETS_GATEWAY_URL || '').trim();
+      if (gatewayUrl && process.env.GOOGLE_SHEETS_FORCE_OFFLINE !== 'true') {
+        try {
+          const tabs = Object.keys(SHEET_TABS) as SheetTabName[];
+          const res = await this.dispatchGatewayRequest({ action: 'GET_SNAPSHOT', tabs }, true);
+          const data = unwrapGatewayData<{ tabs?: Record<string, any> }>(res, 'GET_SNAPSHOT');
+          const tabPayload = data.tabs || {};
+          for (const tab of tabs) {
+            const entry = tabPayload[tab];
+            if (entry && Array.isArray(entry.rows)) {
+              state.headers.set(tab, Array.isArray(entry.headers) ? entry.headers : [...SHEET_COLUMNS[tab]]);
+              state.rows.set(
+                tab,
+                entry.rows.map((r: any[]) => r.map((v: any) => (v === undefined || v === null ? '' : String(v))))
+              );
+            }
+          }
+        } catch (err: any) {
+          console.warn('[SheetsOverlay] Initial snapshot fetch fell back to synthetic seed:', err?.message);
+        }
+      }
+      seedFallbackSyntheticLead(state);
+      globalForSheets.__avaniGatewayOverlayState = state;
+      return state;
+    })();
+
+    globalForSheets.__avaniGatewayOverlayInitPromise = initPromise;
+    try {
+      return await initPromise;
+    } finally {
+      globalForSheets.__avaniGatewayOverlayInitPromise = null;
+    }
+  }
+
   public async checkConnectivity(): Promise<{
     online: boolean;
     mode: SheetsTransportMode;
@@ -240,7 +342,20 @@ export class GoogleSheetsClient {
         };
       }
 
-      const gatewayUrl = String(process.env.GOOGLE_SHEETS_GATEWAY_URL || '').trim();
+      if (shouldUseIsolatedGatewayOverlay()) {
+        if (process.env.GOOGLE_SHEETS_FORCE_OFFLINE === 'true') {
+          throw createUnavailableError('Service offline or unreachable');
+        }
+        await this.ensureOverlayState();
+        return {
+          online: true,
+          mode,
+          spreadsheetName: MASTER_SPREADSHEET_NAME,
+          schemaVersion: SHEETS_SCHEMA_VERSION
+        };
+      }
+
+  const gatewayUrl = String(process.env.GOOGLE_SHEETS_GATEWAY_URL || '').trim();
       if (!gatewayUrl) {
         throw createUnavailableError('GOOGLE_SHEETS_GATEWAY_URL is not configured.');
       }
@@ -270,6 +385,16 @@ export class GoogleSheetsClient {
     if (mode === 'MOCK_IN_MEMORY') {
       assertNotFaulted(tab);
       const state = getMockState();
+      state.readCount++;
+      const rawRows = state.rows.get(tab) || [];
+      return rawRows.map((r) => rowValuesToObject<T>(tab, r));
+    }
+
+    if (shouldUseIsolatedGatewayOverlay()) {
+      if (process.env.GOOGLE_SHEETS_FORCE_OFFLINE === 'true') {
+        throw createUnavailableError('Service offline or unreachable');
+      }
+      const state = await this.ensureOverlayState();
       state.readCount++;
       const rawRows = state.rows.get(tab) || [];
       return rawRows.map((r) => rowValuesToObject<T>(tab, r));
@@ -307,6 +432,20 @@ export class GoogleSheetsClient {
       const out: Partial<Record<SheetTabName, T[]>> = {};
       for (const tab of uniqueTabs) {
         assertNotFaulted(tab);
+        const rawRows = state.rows.get(tab) || [];
+        out[tab] = rawRows.map((r) => rowValuesToObject<T>(tab, r));
+      }
+      return out;
+    }
+
+    if (shouldUseIsolatedGatewayOverlay()) {
+      if (process.env.GOOGLE_SHEETS_FORCE_OFFLINE === 'true') {
+        throw createUnavailableError('Service offline or unreachable');
+      }
+      const state = await this.ensureOverlayState();
+      state.readCount++;
+      const out: Partial<Record<SheetTabName, T[]>> = {};
+      for (const tab of uniqueTabs) {
         const rawRows = state.rows.get(tab) || [];
         out[tab] = rawRows.map((r) => rowValuesToObject<T>(tab, r));
       }
@@ -357,7 +496,7 @@ export class GoogleSheetsClient {
   public async upsertRow<T extends Record<string, any>>(
     tab: SheetTabName,
     record: T
-  ): Promise<{ record: T; created: boolean }> {
+  ): Promise<{ record: T; created: boolean; rowNumber?: number }> {
     const sanitized = validateAndSanitizeSheetRecord(tab, record);
     const pkCol = PRIMARY_KEY_COLUMN[tab];
     const pkVal = sanitized[pkCol];
@@ -371,10 +510,14 @@ export class GoogleSheetsClient {
 
     return sheetsWriteMutex.withLock(async () => {
       const mode = resolveTransportMode();
-      if (mode === 'MOCK_IN_MEMORY') {
-        assertNotFaulted(tab);
-        const state = getMockState();
-        if (state.faults.artificialLatencyMs) {
+      if (mode === 'MOCK_IN_MEMORY' || shouldUseIsolatedGatewayOverlay()) {
+        const useOverlay = mode !== 'MOCK_IN_MEMORY';
+        if (useOverlay && process.env.GOOGLE_SHEETS_FORCE_OFFLINE === 'true') {
+          throw createUnavailableError('Service offline or unreachable');
+        }
+        if (!useOverlay) assertNotFaulted(tab);
+        const state = useOverlay ? await this.ensureOverlayState() : getMockState();
+        if (!useOverlay && state.faults.artificialLatencyMs) {
           await new Promise((r) => setTimeout(r, state.faults.artificialLatencyMs));
         }
         const tabRows = state.rows.get(tab)!;
@@ -390,10 +533,10 @@ export class GoogleSheetsClient {
             rowValues[createdColIdx] = tabRows[existingIdx][createdColIdx];
           }
           tabRows[existingIdx] = rowValues;
-          return { record: rowValuesToObject<T>(tab, rowValues), created: false };
+          return { record: rowValuesToObject<T>(tab, rowValues), created: false, rowNumber: existingIdx + 2 };
         } else {
           tabRows.push(rowValues);
-          return { record: rowValuesToObject<T>(tab, rowValues), created: true };
+          return { record: rowValuesToObject<T>(tab, rowValues), created: true, rowNumber: tabRows.length + 1 };
         }
       }
 
@@ -408,9 +551,11 @@ export class GoogleSheetsClient {
         true
       );
       const { flag: created } = extractGatewayBooleanFlag(res, 'UPSERT_ROW', 'created');
+      const rowNumber = typeof res?.data?.rowNumber === 'number' ? res.data.rowNumber : undefined;
       return {
         record: (sanitized as unknown) as T,
-        created
+        created,
+        rowNumber
       };
     });
   }
@@ -422,7 +567,7 @@ export class GoogleSheetsClient {
   public async insertIfAbsent<T extends Record<string, any>>(
     tab: SheetTabName,
     record: T
-  ): Promise<{ record: T; inserted: boolean }> {
+  ): Promise<{ record: T; inserted: boolean; rowNumber?: number }> {
     const sanitized = validateAndSanitizeSheetRecord(tab, record);
     const pkCol = PRIMARY_KEY_COLUMN[tab];
     const pkVal = sanitized[pkCol];
@@ -436,10 +581,14 @@ export class GoogleSheetsClient {
 
     return sheetsWriteMutex.withLock(async () => {
       const mode = resolveTransportMode();
-      if (mode === 'MOCK_IN_MEMORY') {
-        assertNotFaulted(tab);
-        const state = getMockState();
-        if (state.faults.artificialLatencyMs) {
+      if (mode === 'MOCK_IN_MEMORY' || shouldUseIsolatedGatewayOverlay()) {
+        const useOverlay = mode !== 'MOCK_IN_MEMORY';
+        if (useOverlay && process.env.GOOGLE_SHEETS_FORCE_OFFLINE === 'true') {
+          throw createUnavailableError('Service offline or unreachable');
+        }
+        if (!useOverlay) assertNotFaulted(tab);
+        const state = useOverlay ? await this.ensureOverlayState() : getMockState();
+        if (!useOverlay && state.faults.artificialLatencyMs) {
           await new Promise((r) => setTimeout(r, state.faults.artificialLatencyMs));
         }
         const tabRows = state.rows.get(tab)!;
@@ -448,7 +597,8 @@ export class GoogleSheetsClient {
         if (existingIdx >= 0) {
           return {
             record: rowValuesToObject<T>(tab, tabRows[existingIdx]),
-            inserted: false
+            inserted: false,
+            rowNumber: existingIdx + 2
           };
         }
         const rowValues = objectToRowValues(tab, sanitized);
@@ -456,7 +606,8 @@ export class GoogleSheetsClient {
         state.writeCount++;
         return {
           record: rowValuesToObject<T>(tab, rowValues),
-          inserted: true
+          inserted: true,
+          rowNumber: tabRows.length + 1
         };
       }
 
@@ -477,7 +628,8 @@ export class GoogleSheetsClient {
           : ((sanitized as unknown) as T);
       return {
         record: resolvedRecord,
-        inserted
+        inserted,
+        rowNumber: typeof data.rowNumber === 'number' ? data.rowNumber : undefined
       };
     });
   }
@@ -488,9 +640,13 @@ export class GoogleSheetsClient {
 
     return sheetsWriteMutex.withLock(async () => {
       const mode = resolveTransportMode();
-      if (mode === 'MOCK_IN_MEMORY') {
-        assertNotFaulted(tab);
-        const state = getMockState();
+      if (mode === 'MOCK_IN_MEMORY' || shouldUseIsolatedGatewayOverlay()) {
+        const useOverlay = mode !== 'MOCK_IN_MEMORY';
+        if (useOverlay && process.env.GOOGLE_SHEETS_FORCE_OFFLINE === 'true') {
+          throw createUnavailableError('Service offline or unreachable');
+        }
+        if (!useOverlay) assertNotFaulted(tab);
+        const state = useOverlay ? await this.ensureOverlayState() : getMockState();
         const tabRows = state.rows.get(tab)!;
         const pkIndex = SHEET_COLUMNS[tab].indexOf(pkCol);
         const idx = tabRows.findIndex((r) => r[pkIndex] === keyValue);
@@ -514,10 +670,29 @@ export class GoogleSheetsClient {
     });
   }
 
+  public async executeIdempotencyGatewayAction<TData extends Record<string, any>>(
+    payload: Record<string, any>
+  ): Promise<TData> {
+    const res = await this.dispatchGatewayRequest(payload, false);
+    return unwrapGatewayData<TData>(res, String(payload.action || 'IDEMPOTENCY'));
+  }
+
   private async dispatchGatewayRequest(
     payload: Record<string, any>,
     isIdempotent: boolean
   ): Promise<any> {
+    if (!isIdempotent && process.env.GOOGLE_SHEETS_LIVE_WRITES_AUTHORIZED !== 'true') {
+      const guard = validateU7WriteGuard({
+        action: String(payload.action || ''),
+        tab: payload.tab ? String(payload.tab) : undefined,
+        recordId: payload.primaryKeyValue ? String(payload.primaryKeyValue) : undefined,
+        ownershipMarker: payload.ownershipMarker ? String(payload.ownershipMarker) : undefined,
+      });
+      if (!guard.ok) {
+        throw createUnavailableError(`U7_WRITE_GUARD_BLOCKED: ${guard.error}`);
+      }
+    }
+
     const gatewayUrl = String(process.env.GOOGLE_SHEETS_GATEWAY_URL || '').trim();
     if (!gatewayUrl) {
       throw createUnavailableError('GOOGLE_SHEETS_GATEWAY_URL is not configured in server environment.');

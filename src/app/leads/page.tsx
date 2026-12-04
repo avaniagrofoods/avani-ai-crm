@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { useCrmSession } from "@/components/layout/session-provider";
 import { 
   Users, Layers, ArrowRight, ShieldCheck, CheckCircle2, 
@@ -11,13 +12,14 @@ import {
 import { CANONICAL_LEAD_STAGES, STAGE_CONFIG, AVANI_LOAN_PRODUCTS, type CanonicalLeadStage } from "@/config/pipeline";
 import { CATEGORY_DOCUMENT_CHECKLISTS } from "@/lib/document-checklist";
 
-export default function LeadsPage() {
+function LeadsPageContent() {
   const [leads, setLeads] = useState<any[]>([]);
   const [selectedLead, setSelectedLead] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [selectedStageFilter, setSelectedStageFilter] = useState("ALL");
+  const [workbenchFilter, setWorkbenchFilter] = useState<string>("ALL");
   const [activeTab, setActiveTab] = useState<"DETAILS" | "STAGE" | "QUALIFY" | "TASKS" | "DOCS" | "APPLICATION">("DETAILS");
   
   // Transition Form state
@@ -29,8 +31,127 @@ export default function LeadsPage() {
   const [advisorsList, setAdvisorsList] = useState<any[]>([]);
   const [assignAdvisorEmail, setAssignAdvisorEmail] = useState("");
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const searchParams = useSearchParams();
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [catalogLenders, setCatalogLenders] = useState<any[]>([
+    { lenderId: "LEN-HDFC", name: "HDFC Bank", lenderType: "Bank" },
+    { lenderId: "LEN-BAJAJ", name: "Bajaj Finserv", lenderType: "NBFC" },
+    { lenderId: "LEN-SBI", name: "State Bank of India", lenderType: "Bank" },
+    { lenderId: "LEN-ICICI", name: "ICICI Bank", lenderType: "Bank" },
+    { lenderId: "LEN-POONA", name: "Poonawalla Fincorp", lenderType: "NBFC" },
+    { lenderId: "LEN-AVANSE", name: "Avanse Financial", lenderType: "NBFC" }
+  ]);
+  const [addLenderModalOpen, setAddLenderModalOpen] = useState(false);
+  const [addingLender, setAddingLender] = useState(false);
+  const [addLenderError, setAddLenderError] = useState<string | null>(null);
+  const [newLenderForm, setNewLenderForm] = useState({
+    name: "",
+    shortCode: "",
+    lenderType: "Partner Bank / NBFC",
+    categories: "Business Loan, Home Loan",
+    indicativeRoi: "9.5%–14.0% p.a.",
+    contactPersonName: "",
+    contactPersonPhone: "",
+    contactPersonEmail: "",
+    notes: ""
+  });
+
+  const fetchLenders = async () => {
+    try {
+      const res = await fetch("/api/lenders");
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.lenders) && data.lenders.length > 0) {
+        setCatalogLenders(data.lenders);
+      }
+    } catch {}
+  };
+  const [creatingLead, setCreatingLead] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createForm, setCreateForm] = useState({
+    name: "",
+    phone: "",
+    city: "Latur",
+    loanType: "Home Loan",
+    requestedAmount: "2500000",
+    leadSource: "DIRECT_WALKIN",
+    priority: "MEDIUM",
+    consentGranted: true
+  });
 
   useEffect(() => {
+    const p = searchParams.get("product");
+    const st = searchParams.get("stage");
+    const flt = searchParams.get("filter");
+    const q = searchParams.get("q");
+    const nlParam = searchParams.get("newLead");
+    if (p) setSelectedCategory(p);
+    if (st) setSelectedStageFilter(st);
+    if (flt) setWorkbenchFilter(flt);
+    if (q) setSearchQuery(q);
+    if (nlParam === "1" || nlParam === "true") setCreateModalOpen(true);
+  }, [searchParams]);
+
+  const handleCreateNewLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError(null);
+    const digits = createForm.phone.replace(/\D/g, "");
+    if (!createForm.name.trim()) {
+      setCreateError("Applicant name is required.");
+      return;
+    }
+    if (digits.length < 10) {
+      setCreateError("Valid 10-digit mobile number is required.");
+      return;
+    }
+    if (!createForm.consentGranted) {
+      setCreateError("DPDP Act consent must be granted to create a lead.");
+      return;
+    }
+    setCreatingLead(true);
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: createForm.name.trim(),
+          phone: digits.slice(-10),
+          city: createForm.city.trim() || "Latur",
+          loanType: createForm.loanType,
+          requestedAmount: createForm.requestedAmount,
+          leadSource: createForm.leadSource,
+          priority: createForm.priority,
+          consentStatus: "GRANTED",
+          rejectDuplicate: true
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setCreateError(data.message || data.error || `Failed (HTTP ${res.status})`);
+        return;
+      }
+      setCreateModalOpen(false);
+      setCreateForm({
+        name: "",
+        phone: "",
+        city: "Latur",
+        loanType: "Home Loan",
+        requestedAmount: "2500000",
+        leadSource: "DIRECT_WALKIN",
+        priority: "MEDIUM",
+        consentGranted: true
+      });
+      setActionNotice({ type: "success", text: `Created lead ${data.leadId}` });
+      if (data.lead) setSelectedLead(data.lead);
+      fetchLeads();
+    } catch {
+      setCreateError("Network error while creating lead.");
+    } finally {
+      setCreatingLead(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLenders();
     fetch('/api/advisors')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -192,6 +313,59 @@ export default function LeadsPage() {
     }
   };
 
+  const handleAddLender = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddLenderError(null);
+    if (!newLenderForm.name.trim()) {
+      setAddLenderError("Lender name is required.");
+      return;
+    }
+    setAddingLender(true);
+    try {
+      const res = await fetch("/api/lenders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newLenderForm.name.trim(),
+          shortCode: newLenderForm.shortCode.trim() || undefined,
+          lenderType: newLenderForm.lenderType,
+          categories: newLenderForm.categories.split(",").map((c: string) => c.trim()).filter(Boolean),
+          indicativeRoi: newLenderForm.indicativeRoi,
+          contactPerson: newLenderForm.contactPersonName ? {
+            name: newLenderForm.contactPersonName,
+            phone: newLenderForm.contactPersonPhone,
+            email: newLenderForm.contactPersonEmail
+          } : undefined,
+          notes: newLenderForm.notes
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAddLenderError(data.message || data.error || `Failed (HTTP ${res.status})`);
+        return;
+      }
+      setAddLenderModalOpen(false);
+      setAppLender(data.lender?.name || newLenderForm.name.trim());
+      setNewLenderForm({
+        name: "",
+        shortCode: "",
+        lenderType: "Partner Bank / NBFC",
+        categories: "Business Loan, Home Loan",
+        indicativeRoi: "9.5%–14.0% p.a.",
+        contactPersonName: "",
+        contactPersonPhone: "",
+        contactPersonEmail: "",
+        notes: ""
+      });
+      setActionNotice({ type: "success", text: `Lender ${data.lender?.name || "record"} added successfully!` });
+      fetchLenders();
+    } catch {
+      setAddLenderError("Network error while adding lender.");
+    } finally {
+      setAddingLender(false);
+    }
+  };
+
   const handleInitializeTasks = async () => {
     if (!selectedLead) return;
     setUpdating(true);
@@ -203,7 +377,8 @@ export default function LeadsPage() {
       });
       const data = await res.json();
       if (data.success) {
-        setActionNotice({ type: 'success', text: 'D0–D30 Follow-Up Sequence initialized!' });
+        setActionNotice({ type: 'success', text: data.message || 'D0–D30 Follow-Up Sequence initialized!' });
+        if (data.lead) setSelectedLead(data.lead);
         fetchLeads();
       }
     } finally {
@@ -292,6 +467,34 @@ export default function LeadsPage() {
     }
   };
 
+  
+  const displayedLeads = leads.filter((lead) => {
+    if (workbenchFilter === 'ALL') return true;
+    if (workbenchFilter === 'NEW') return lead.stage === 'NEW_ENQUIRY' || lead.status === 'NEW';
+    if (workbenchFilter === 'UNASSIGNED') return !lead.assignedAdvisor || lead.assignedAdvisor?.id === 'unassigned' || !lead.assignedAdvisor?.name;
+    if (workbenchFilter === 'HIGH_PRIORITY') return lead.priority === 'HIGH' || lead.priority === 'URGENT' || (Number(lead.requiredLoanAmount || lead.requestedAmount) >= 5000000);
+    if (workbenchFilter === 'FOLLOWUP_OVERDUE') {
+      return Array.isArray(lead.followUpTasks) && lead.followUpTasks.some((t: any) => t.status === 'PENDING' && new Date(t.dueDate || t.followupDate) < new Date());
+    }
+    if (workbenchFilter === 'FOLLOWUP_TODAY') {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      return Array.isArray(lead.followUpTasks) && lead.followUpTasks.some((t: any) => t.status === 'PENDING' && String(t.dueDate || t.followupDate).startsWith(todayStr));
+    }
+    if (workbenchFilter === 'APP_IN_PROGRESS') {
+      return ['APPLICATION_PREPARATION', 'APPLICATION_SUBMITTED', 'LENDER_PROCESSING'].includes(lead.stage || '');
+    }
+    if (workbenchFilter === 'SANCTION_PENDING') {
+      return lead.stage === 'SANCTIONED';
+    }
+    if (workbenchFilter === 'DISBURSEMENT_PENDING') {
+      return lead.stage === 'DISBURSEMENT_PENDING';
+    }
+    if (workbenchFilter === 'CLOSED_LOST') {
+      return ['CLOSED_LOST', 'NOT_ELIGIBLE', 'CUSTOMER_NOT_INTERESTED', 'LOST', 'REJECTED'].includes(lead.stage || '');
+    }
+    return true;
+  });
+
   const productChecklist = selectedLead ? (CATEGORY_DOCUMENT_CHECKLISTS[selectedLead.loanType] || CATEGORY_DOCUMENT_CHECKLISTS['Personal Loan']) : [];
 
   return (
@@ -343,6 +546,53 @@ export default function LeadsPage() {
         </div>
       )}
 
+      
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs text-zinc-400">
+          Showing <span className="font-bold text-zinc-200">{displayedLeads.length}</span> leads
+        </div>
+        <button
+          type="button"
+          data-testid="create-new-lead-btn"
+          onClick={() => {
+            setCreateError(null);
+            setCreateModalOpen(true);
+          }}
+          className="flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+        >
+          <PlusCircle className="w-4 h-4" /> + Create New Lead
+        </button>
+      </div>
+
+      {/* Workbench Practical Filter Pills */}
+      <div className="flex gap-2 overflow-x-auto pb-1 text-xs">
+        {[
+          { id: 'ALL', label: 'All Leads' },
+          { id: 'NEW', label: 'New Inquiries' },
+          { id: 'UNASSIGNED', label: 'Unassigned' },
+          { id: 'HIGH_PRIORITY', label: 'High Priority (≥50L)' },
+          { id: 'FOLLOWUP_OVERDUE', label: 'Follow-up Overdue' },
+          { id: 'FOLLOWUP_TODAY', label: 'Due Today' },
+          { id: 'APP_IN_PROGRESS', label: 'Application in Progress' },
+          { id: 'SANCTION_PENDING', label: 'Sanction Pending' },
+          { id: 'DISBURSEMENT_PENDING', label: 'Disbursement Pending' },
+          { id: 'CLOSED_LOST', label: 'Closed / Lost' },
+        ].map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setWorkbenchFilter(f.id)}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
+              workbenchFilter === f.id
+                ? 'bg-blue-600 border-blue-500 text-white shadow-sm shadow-blue-500/20'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       {/* Filter and Search Bar */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-zinc-900/80 border border-zinc-800 p-4 rounded-xl">
         <form onSubmit={handleSearchSubmit} className="md:col-span-2 relative">
@@ -388,17 +638,17 @@ export default function LeadsPage() {
         {/* Left Column: Leads Table & Summary */}
         <div className="lg:col-span-7 bg-zinc-900 border border-zinc-800 rounded-2xl p-5 flex flex-col gap-4">
           <div className="flex justify-between items-center pb-3 border-b border-zinc-800">
-            <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Active Leads ({leads.length})</span>
+            <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Active Leads ({displayedLeads.length} / {leads.length})</span>
             <span className="text-[11px] text-zinc-500">Click any lead to view full lifecycle</span>
           </div>
 
           {loading ? (
             <div className="text-center text-zinc-500 py-12">Loading conversion pipeline...</div>
-          ) : leads.length === 0 ? (
+          ) : displayedLeads.length === 0 ? (
             <div className="text-center text-zinc-500 py-12 text-xs">No leads matching current filters.</div>
           ) : (
             <div className="flex flex-col gap-2 overflow-y-auto max-h-[650px] pr-1">
-              {leads.map((lead) => {
+              {displayedLeads.map((lead) => {
                 const stageMeta = STAGE_CONFIG[lead.stage as CanonicalLeadStage] || { label: lead.stage, color: '#3B82F6' };
                 const isSelected = selectedLead && selectedLead._id === lead._id;
                 const score = lead.qualificationScore || 0;
@@ -432,6 +682,19 @@ export default function LeadsPage() {
                     </div>
 
                     <div className="flex justify-between items-center pt-2 border-t border-zinc-900 text-[11px]">
+                      <button
+                        type="button"
+                        data-testid="followups-button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedLead(lead);
+                          setNewStage(lead.stage || "NEW_ENQUIRY");
+                          setActiveTab("TASKS");
+                        }}
+                        className="px-2 py-1 min-h-[32px] rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-semibold"
+                      >
+                        Follow-ups ({(lead.followUpTasks || []).length})
+                      </button>
                       <span className="text-zinc-400 font-medium">
                         {lead.loanType} • <span className="font-mono text-zinc-200">₹{lead.requiredLoanAmount || lead.requestedAmount || '0'}</span>
                       </span>
@@ -709,8 +972,10 @@ export default function LeadsPage() {
                   <div className="flex justify-between items-center">
                     <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Scheduled Tasks ({selectedLead.followUpTasks?.length || 0})</span>
                     <button 
+                      type="button"
+                      data-testid="init-d0-d30-btn"
                       onClick={handleInitializeTasks}
-                      className="text-[10px] text-blue-400 hover:underline font-semibold"
+                      className="text-[11px] px-3 py-1.5 min-h-[36px] bg-blue-950/80 hover:bg-blue-900 border border-blue-500/40 rounded-lg text-blue-300 font-semibold transition-colors"
                     >
                       + Init D0–D30 Sequence
                     </button>
@@ -825,19 +1090,31 @@ export default function LeadsPage() {
                 <div className="space-y-4 text-xs">
                   {/* Step 1: Submit Application */}
                   <div className="bg-zinc-950 p-3 rounded-xl border border-zinc-800 space-y-2">
-                    <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wider block">1. Lender Application</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wider block">1. Lender Application</span>
+                      {(user?.role === "ADMIN" || user?.role === "ADVISOR") && (
+                        <button
+                          type="button"
+                          data-testid="add-lender-toggle-btn"
+                          onClick={() => { setAddLenderError(null); setAddLenderModalOpen(true); }}
+                          className="text-[10px] px-2 py-1 min-h-[30px] rounded bg-blue-950 hover:bg-blue-900 border border-blue-500/30 text-blue-300 font-semibold transition-colors"
+                        >
+                          + Add Lender
+                        </button>
+                      )}
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                       <select 
+                        data-testid="application-lender-select"
                         value={appLender} 
                         onChange={(e) => setAppLender(e.target.value)}
-                        className="bg-zinc-900 border border-zinc-700 p-1.5 rounded text-white text-[11px]"
+                        className="bg-zinc-900 border border-zinc-700 p-1.5 rounded text-white text-[11px] min-h-[38px]"
                       >
-                        <option value="HDFC Bank">HDFC Bank</option>
-                        <option value="Bajaj Finserv">Bajaj Finserv</option>
-                        <option value="SBI">State Bank of India</option>
-                        <option value="ICICI Bank">ICICI Bank</option>
-                        <option value="Poonawalla Fincorp">Poonawalla Fincorp</option>
-                        <option value="Avanse">Avanse Financial</option>
+                        {catalogLenders.map((l: any) => (
+                          <option key={l.lenderId || l.name} value={l.name}>
+                            {l.name} {l.shortCode ? `(${l.shortCode})` : ""}
+                          </option>
+                        ))}
                       </select>
                       <input 
                         type="text" 
@@ -954,6 +1231,250 @@ export default function LeadsPage() {
           )}
         </div>
       </div>
+      {/* Add Lender Modal */}
+      {addLenderModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div
+            data-testid="add-lender-modal"
+            className="w-full max-w-md bg-zinc-900 border border-zinc-700 rounded-2xl p-6 space-y-4 text-zinc-100 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Landmark className="w-4 h-4 text-blue-400" /> Add Partner Lender
+              </h3>
+              <button
+                type="button"
+                data-testid="cancel-lender-btn"
+                onClick={() => setAddLenderModalOpen(false)}
+                className="px-2.5 py-1 min-h-[36px] rounded bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300"
+              >
+                Close
+              </button>
+            </div>
+            {addLenderError && (
+              <div data-testid="add-lender-error" className="p-2.5 rounded-lg bg-red-950/60 border border-red-500/40 text-red-300 text-xs">
+                {addLenderError}
+              </div>
+            )}
+            <form data-testid="add-lender-form" onSubmit={handleAddLender} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1">Lender Name *</label>
+                <input
+                  data-testid="lender-name-input"
+                  type="text"
+                  value={newLenderForm.name}
+                  onChange={(e) => setNewLenderForm({ ...newLenderForm, name: e.target.value })}
+                  placeholder="e.g. Axis Bank, Tata Capital"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-zinc-400 mb-1">Short Code</label>
+                  <input
+                    data-testid="lender-code-input"
+                    type="text"
+                    value={newLenderForm.shortCode}
+                    onChange={(e) => setNewLenderForm({ ...newLenderForm, shortCode: e.target.value })}
+                    placeholder="e.g. AXIS"
+                    className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">Lender Type</label>
+                  <select
+                    data-testid="lender-type-select"
+                    value={newLenderForm.lenderType}
+                    onChange={(e) => setNewLenderForm({ ...newLenderForm, lenderType: e.target.value })}
+                    className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  >
+                    <option value="Partner Bank / NBFC">Partner Bank / NBFC</option>
+                    <option value="Private Sector Bank">Private Sector Bank</option>
+                    <option value="Public Sector Bank">Public Sector Bank</option>
+                    <option value="NBFC">NBFC</option>
+                    <option value="Fintech / Digital">Fintech / Digital</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1">Supported Categories</label>
+                <input
+                  data-testid="lender-categories-input"
+                  type="text"
+                  value={newLenderForm.categories}
+                  onChange={(e) => setNewLenderForm({ ...newLenderForm, categories: e.target.value })}
+                  placeholder="e.g. Business Loan, Home Loan"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1">Contact Person (Optional)</label>
+                <input
+                  data-testid="lender-contact-name-input"
+                  type="text"
+                  value={newLenderForm.contactPersonName}
+                  onChange={(e) => setNewLenderForm({ ...newLenderForm, contactPersonName: e.target.value })}
+                  placeholder="Contact Name"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAddLenderModalOpen(false)}
+                  className="px-4 py-2 min-h-[40px] rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  data-testid="submit-lender-btn"
+                  type="submit"
+                  disabled={addingLender}
+                  className="px-4 py-2 min-h-[40px] rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold disabled:opacity-50"
+                >
+                  {addingLender ? "Adding..." : "Add Lender"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {createModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div
+            data-testid="create-new-lead-modal"
+            className="w-full max-w-lg bg-zinc-900 border border-zinc-700 rounded-2xl p-6 space-y-4 text-zinc-100 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <PlusCircle className="w-4 h-4 text-emerald-400" /> Create New Lead
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(false)}
+                className="px-2.5 py-1 min-h-[36px] rounded bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300"
+              >
+                Close
+              </button>
+            </div>
+            {createError && (
+              <div data-testid="create-lead-error" className="p-2.5 rounded-lg bg-red-950/60 border border-red-500/40 text-red-300 text-xs">
+                {createError}
+              </div>
+            )}
+            <form onSubmit={handleCreateNewLead} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-zinc-400 mb-1">Applicant Name *</label>
+                  <input
+                    data-testid="new-lead-name"
+                    type="text"
+                    value={createForm.name}
+                    onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+                    placeholder="e.g. Synthetic Applicant"
+                    className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">Mobile Number *</label>
+                  <input
+                    data-testid="new-lead-phone"
+                    type="text"
+                    value={createForm.phone}
+                    onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
+                    placeholder="10-digit mobile"
+                    className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">City</label>
+                  <input
+                    data-testid="new-lead-city"
+                    type="text"
+                    value={createForm.city}
+                    onChange={(e) => setCreateForm({ ...createForm, city: e.target.value })}
+                    className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">Loan Product</label>
+                  <select
+                    data-testid="new-lead-product"
+                    value={createForm.loanType}
+                    onChange={(e) => setCreateForm({ ...createForm, loanType: e.target.value })}
+                    className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  >
+                    {AVANI_LOAN_PRODUCTS.map((p) => (
+                      <option key={p.id} value={p.name}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">Requested Amount (INR)</label>
+                  <input
+                    data-testid="new-lead-amount"
+                    type="number"
+                    value={createForm.requestedAmount}
+                    onChange={(e) => setCreateForm({ ...createForm, requestedAmount: e.target.value })}
+                    className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">Priority</label>
+                  <select
+                    data-testid="new-lead-priority"
+                    value={createForm.priority}
+                    onChange={(e) => setCreateForm({ ...createForm, priority: e.target.value })}
+                    className="w-full px-3 py-2 min-h-[40px] rounded-lg bg-zinc-950 border border-zinc-700 text-white"
+                  >
+                    <option value="LOW">LOW</option>
+                    <option value="MEDIUM">MEDIUM</option>
+                    <option value="HIGH">HIGH</option>
+                    <option value="URGENT">URGENT</option>
+                  </select>
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-zinc-300 pt-1">
+                <input
+                  data-testid="new-lead-consent"
+                  type="checkbox"
+                  checked={createForm.consentGranted}
+                  onChange={(e) => setCreateForm({ ...createForm, consentGranted: e.target.checked })}
+                />
+                DPDP Act Consent Granted by Applicant
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(false)}
+                  className="px-4 py-2 min-h-[40px] rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  data-testid="submit-new-lead-btn"
+                  type="submit"
+                  disabled={creatingLead}
+                  className="px-4 py-2 min-h-[40px] rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold disabled:opacity-50"
+                >
+                  {creatingLead ? "Creating..." : "Create Lead"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+
+export default function LeadsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-zinc-400">Loading pipeline...</div>}>
+      <LeadsPageContent />
+    </Suspense>
   );
 }

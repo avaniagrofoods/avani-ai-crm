@@ -47,6 +47,8 @@ export interface ChatMitraResponse {
   status: string;
   rawResponse?: any;
   error?: string;
+  isBillingError?: boolean;
+  billingCode?: number;
 }
 
 export type ChatMantraResponse = ChatMitraResponse;
@@ -171,7 +173,7 @@ export function classifyLoanCategory(text: string): InboundLoanClassification {
   }
 
   // 6. Home Loan
-  if (/(\bhome\b|\bhome loan\b|\bflat\b|\bhouse\b|\bconstruction\b|\bresidential\b|\bplot purchase\b|\bapartment\b|गृहकर्ज|घर खरेदी|होम लोन)/i.test(lower)) {
+  if (/(\bhome\b|\bhome loan\b|\bflat\b|\bhouse\b|\bconstruction\b|\bresidential\b|\bplot purchase\b|\bapartment\b|गृहकर्ज|घर खरेदी|घर खरीदने|घर|होम लोन)/i.test(lower)) {
     return { category: 'Home Loan', template: 'home_loan_welcome', confidence: 0.90 };
   }
 
@@ -181,7 +183,7 @@ export function classifyLoanCategory(text: string): InboundLoanClassification {
   }
 
   // 8. Business Loan (Matches 'business' or 'business loan' prior to specialized sub-types)
-  if (/(\bbusiness\b|\bbusiness loan\b|\bgst\b|\bmachinery\b|\bfirm\b|\btrade\b|\bpvt ltd\b|व्यापार कर्ज|व्यापार|बिझनेस|बिजनेस|धंधा)/i.test(lower)) {
+  if (/(\bbusiness\b|\bbusiness loan\b|\bgst\b|\bmachinery\b|\bfirm\b|\btrade\b|\bpvt ltd\b|व्यापार कर्ज|व्यापार|बिझनेस|बिजनेस|धंधा|व्यवसाय|व्यवसायासाठी)/i.test(lower)) {
     return { category: 'Business Loan', template: 'business_loan_welcome', confidence: 0.92 };
   }
 
@@ -334,6 +336,10 @@ export async function sendChatMitraMessage(payload: ChatMitraPayload): Promise<C
     };
   } catch (err: any) {
     const rawErr = err.response?.data ? JSON.stringify(err.response.data) : (err.message || 'Unknown ChatMitra error');
+    const is131042 = String(rawErr).includes('131042') || err.response?.data?.error?.code === 131042;
+    if (is131042) {
+      console.error('[ChatMitra Billing Error 131042] Meta WhatsApp Cloud API payment eligibility failure: Defunct/missing payment method on WABA. Outbound dispatch blocked until payment method is configured in WhatsApp Manager.');
+    }
     const safeErr = redactSensitiveKycPatterns(String(rawErr))
       .replace(/Bearer\s+[A-Za-z0-9._\-+/=]+/gi, 'Bearer [REDACTED_TOKEN]')
       .replace(/(?:\+?91[\s-]?)?[6-9]\d{9}\b/g, (m) => maskPhoneForLog(m))
@@ -346,11 +352,15 @@ export async function sendChatMitraMessage(payload: ChatMitraPayload): Promise<C
       providerOutcome: isTimeout ? 'UNKNOWN_PROVIDER_OUTCOME' : 'PROVIDER_REJECTED',
       persistenceState: isTimeout ? 'UNKNOWN_PROVIDER_OUTCOME' : 'PROVIDER_REJECTED',
       httpStatus,
-      retryable: !isTimeout && (httpStatus === 429 || (typeof httpStatus === 'number' && httpStatus >= 500)),
+      retryable: is131042 ? false : (!isTimeout && (httpStatus === 429 || (typeof httpStatus === 'number' && httpStatus >= 500))),
       reconciliationRequired: isTimeout,
       provider: 'ChatMitra',
-      status: isTimeout ? 'TIMEOUT' : 'FAILED',
-      error: safeErr
+      status: is131042 ? 'BILLING_PAYMENT_REQUIRED' : (isTimeout ? 'TIMEOUT' : 'FAILED'),
+      error: is131042
+        ? 'Meta Cloud API Error 131042: Payment method missing or ineligible on WhatsApp Business Account. Add payment method in WhatsApp Manager.'
+        : safeErr,
+      isBillingError: is131042,
+      billingCode: is131042 ? 131042 : undefined
     };
   }
 }
